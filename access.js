@@ -26,7 +26,9 @@ const Access = (function () {
   const KEY = "ip.access.v1";          // {token, student, checkedAt}, or {open, checkedAt}
   const DEVICE_KEY = "ip.device.v1";   // a random id for this phone
   const ME_KEY = "ip.me.v1";           // {first, last, mobile} last typed, to fill the boxes again
-  const RECHECK_MS = 6 * 3600 * 1000;  // ask the Worker "still allowed?" at most this often
+  /* Ask the Worker "still allowed?" at most this often. It also brings the
+     chapters the instructor has assigned, so an hour, not six. */
+  const RECHECK_MS = 3600 * 1000;
   const BATCH = 50;                    // results per /progress call
 
   let mem;                             // undefined = not read from storage yet
@@ -57,6 +59,19 @@ const Access = (function () {
   function allowed() { return !enabled() || !!(cur() && (cur().token || cur().open)); }
 
   function student() { const c = cur(); return (c && c.student) || null; }
+
+  /* The chapters the student's batch has been given, from the last /me or
+     /access (backend/worker/students.js assignmentsFor). Kept on the phone, so
+     the list is there offline too. */
+  function cleanAssignments(list) {
+    return (Array.isArray(list) ? list : []).filter(a => a && a.course && a.chapter_id).slice(0, 20).map(a => ({
+      id: String(a.id || ""), course: String(a.course), chapter: String(a.chapter_id),
+      no: String(a.chapter_no || ""), title: String(a.chapter_title || ""),
+      due: a.due_on ? String(a.due_on).slice(0, 10) : "", note: String(a.note || "").slice(0, 200),
+      at: a.created_at ? Date.parse(a.created_at) || 0 : 0
+    }));
+  }
+  function assignments() { const c = cur(); return (c && Array.isArray(c.assignments)) ? c.assignments : []; }
   function sid() { const s = student(); return (s && s.id) || ""; }
 
   function device() {
@@ -136,7 +151,7 @@ const Access = (function () {
     return post("/access", { code: clean, device: device(), first: me.first, last: me.last, mobile: me.mobile })
       .then(res => res.json().catch(() => ({})).then(j => {
         if (res.ok && j && j.token && j.student) {
-          write({ token: j.token, student: j.student, checkedAt: Date.now() });
+          write({ token: j.token, student: j.student, checkedAt: Date.now(), assignments: cleanAssignments(j.assignments) });
           try { localStorage.setItem(ME_KEY, JSON.stringify(me)); } catch (e) {}
           return { ok: true, student: j.student, me: me };
         }
@@ -170,7 +185,7 @@ const Access = (function () {
       if (!res.ok) return;
       return res.json().then(j => {
         const now = cur();
-        if (now && j && j.student) write(Object.assign({}, now, { student: j.student, checkedAt: Date.now() }));
+        if (now && j && j.student) write(Object.assign({}, now, { student: j.student, checkedAt: Date.now(), assignments: cleanAssignments(j.assignments) }));
       });
     }).catch(() => {});
   }
@@ -260,7 +275,7 @@ const Access = (function () {
   if (typeof window !== "undefined") window.addEventListener("online", () => { flush(); });
 
   return {
-    enabled, allowed, student, sid, device, headers, seen, onLocked,
+    enabled, allowed, student, sid, device, headers, seen, onLocked, assignments,
     enter, probe, recheck, signOut, flush, unsent, lastDetails, cleanDetails,
     // exposed for tests
     interviewRow, quizRow, ACCESS_URL

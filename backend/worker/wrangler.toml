@@ -1,5 +1,8 @@
 # Cloudflare Worker config for the AI evaluation proxy.
 #
+# Run wrangler ONLY from this folder. Run from the repository root, newer
+# wrangler versions offer to make a config that would publish the whole repo.
+#
 # Deploy from this folder:
 #   wrangler login
 #   wrangler deploy
@@ -19,16 +22,36 @@
 name = "interview-judge"
 main = "interview-judge.js"
 compatibility_date = "2024-11-01"
+# Buffer, so a recording is turned into base64 natively (audio.js) instead of
+# in a JavaScript loop that eats the free plan's 10 ms of CPU per request
+compatibility_flags = ["nodejs_compat"]
 
-# Once a day, 03:30 UTC (09:00 IST): one tiny read that keeps the free
-# Supabase project from pausing after seven idle days (students.js keepAwake).
+# Workers AI - the third free pool for marking and voice (workers-ai.js).
+# Same Cloudflare account, no key. Remove these two lines to switch it off.
+[ai]
+binding = "AI"
+
+# 03:30 UTC (09:00 IST) every day: keep the free Supabase project awake.
+# 04:00 UTC (09:30 IST) Mondays: check every AI model still exists, and copy
+# the tables into the "backups" bucket (health.js). The second must match
+# WEEKLY_CRON in interview-judge.js.
 [triggers]
-crons = ["30 3 * * *"]
+crons = ["30 3 * * *", "0 4 * * 1"]
 
 # Recent requests and every console.log line in the dashboard (Workers &
 # Pages -> interview-judge -> Logs), with no need to run `wrangler tail`.
 [observability]
 enabled = true
+
+# Optional: one memory of used-up AI quotas shared by every instance of this
+# Worker, so a quota found empty once is skipped everywhere (interview-judge.js
+# loadResting). Without it each instance learns for itself, as before.
+#   wrangler kv namespace create QUOTA
+# then paste the id it prints below and uncomment both lines.
+#
+# [[kv_namespaces]]
+# binding = "QUOTA"
+# id = "<paste the id wrangler printed>"
 
 # Optional per-IP daily cap. Create the namespace first:
 #   wrangler kv namespace create RATE

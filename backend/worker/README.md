@@ -55,27 +55,57 @@ check the current list at
 [ai.google.dev/gemini-api/docs/models](https://ai.google.dev/gemini-api/docs/models)
 and set the `GEMINI_MODEL` secret to change the backup without touching code.
 
-## Groq first, Gemini behind
+## Three free pools: Groq, Gemini, Workers AI
 
-Interview marking and voice answers go to **Groq** first (`groq.js`) and only
-fall back to **Gemini** when every Groq model is used up or failing. They are
-separate free allowances, so a class has two pools instead of one.
+Interview marking and voice answers go to **Groq** first (`groq.js`), then
+**Gemini**, then **Cloudflare Workers AI** (`workers-ai.js`). They are separate
+free allowances, so a class has three pools instead of one.
 
 | Step | Order tried |
 |---|---|
-| Mark a typed answer (`/`) | `llama-3.3-70b-versatile` → `openai/gpt-oss-120b` → `openai/gpt-oss-20b` → `gemini-3.1-flash-lite` → `gemini-3.6-flash` |
-| Voice answer (`/answer`, `/transcribe`) | Groq Whisper (`whisper-large-v3-turbo` → `whisper-large-v3`) writes it down, then the row above marks it; if Whisper is out, Gemini reads the recording itself |
+| Mark a typed answer (`/`) | `llama-3.3-70b-versatile` → `openai/gpt-oss-120b` → `openai/gpt-oss-20b` → `gemini-3.1-flash-lite` → `gemini-3.6-flash` → `@cf/meta/llama-3.3-70b-instruct-fp8-fast` |
+| Voice answer (`/answer`, `/transcribe`) | Groq Whisper (`whisper-large-v3-turbo` → `whisper-large-v3`) writes it down, then the row above marks it; if Whisper is out, Gemini reads the recording itself; last, Workers AI's `@cf/openai/whisper-large-v3-turbo` writes it down |
 
 **Gujarati goes to Gemini first** - typed and spoken - because Gemini hears
 and writes Gujarati far better than Whisper and Llama (tried live,
-2026-11-01); Groq is its backup. English and Hindi go to Groq first.
+2026-11-01); Groq is its backup. English and Hindi go to Groq first. Workers
+AI is last for all three.
+
+**Workers AI needs no key.** It runs on this Worker's own Cloudflare account
+(`[ai]` in `wrangler.toml`), with a daily free allowance counted in "neurons"
+(see Cloudflare's Workers AI pricing page for today's figure). When it is used
+up a call fails with code 4006 and the model rests until the next day. Tested
+locally on 2026-11-16 with Workers AI alone: a 12-second spoken answer was
+written down word for word and marked in 6 seconds. To switch it off, remove
+the two `[ai]` lines; to change its models, set `CF_AI_MODELS` and
+`CF_STT_MODELS` (comma-separated) as secrets.
+
+**How a recording arrives.** Phones send it as multipart form data: a `meta`
+field (the question, language and so on, as JSON) and an `audio` file. English
+and Hindi answers come as WebM/Opus, about a twelfth of the WAV size;
+Gujarati comes as WAV, because Gemini, its first reader, does not list WebM.
+If Gemini ever refuses a WebM file and nothing else could write it down, the
+Worker answers `415 needs_wav` and the phone sends the same answer again as
+WAV. The bytes go to Groq untouched; base64 for Gemini and Workers AI is made
+natively (`nodejs_compat`), not in a loop that spends the free plan's 10 ms of
+CPU. Phones still on an older version send base64 inside JSON, which is still
+read (`audio.js`).
 
 The **chapter quiz never calls the Worker**: it is checked on the phone
 against the book answer (`quiz.js`).
 
 **Quota.** A model that answers 429 (quota used up) is not asked again: it
 rests - for the provider's own delay on a per-minute limit, for half an hour
-on a per-day one - and the next model gets one go. When every model is
+on a per-day one - and the next model gets one go. Cloudflare runs many
+copies of this Worker at once; with a KV namespace bound as `QUOTA` they share
+what is resting, so a used-up quota is found once instead of once per copy:
+
+```bash
+wrangler kv namespace create QUOTA
+```
+
+then paste the id it prints into the commented `QUOTA` block in
+`wrangler.toml` and uncomment it. Without it each copy keeps its own memory. When every model is
 resting the app is told `{"error":"ai_busy","retry_after":…}` at once, and
 the phone marks answers itself until then. Each attempt is one log line in
 `wrangler tail`, with the provider, the model and, on a 429, which limit:
@@ -96,7 +126,7 @@ time to time ([its model list](https://console.groq.com/docs/models)); to
 change them without touching code, set `GROQ_MODELS` and `GROQ_STT_MODELS`
 (comma-separated) as secrets.
 
-## The two endpoints
+## The endpoints
 
 | Path | Body | Returns |
 |---|---|---|
@@ -117,12 +147,28 @@ again.
 counted only when a model has actually answered. A call that came back
 "busy" or failed costs the student nothing.
 
-**Every day at 09:00 IST** a cron trigger (`[triggers]` in `wrangler.toml`)
-does one tiny read of Supabase so the free project never pauses for lack of
-activity. **Logs** of recent requests, including every `console.log` line
-below, are in the Cloudflare dashboard under the Worker's *Logs* tab
-(`[observability]` in `wrangler.toml`), so `wrangler tail` is no longer
-needed to see what happened yesterday.
+`/me` and `/access` also return the chapters assigned to the student's batch
+(`assignments` in Supabase), which the app lists on its Practice tab.
+
+**Two cron triggers** (`[triggers]` in `wrangler.toml`):
+
+| When | What (`health.js`) |
+|---|---|
+| Every day, 09:00 IST | One tiny read of Supabase so the free project never pauses for lack of activity |
+| Mondays, 09:30 IST | Every configured model checked against what Groq and Google list today, and Workers AI's marking model asked for two tokens; every table copied as CSV into the private `backups` bucket in Supabase Storage, eight weeks kept |
+
+Each writes what it found to the `system_status` table, and the admin page
+shows it: when the daily check last ran, any model a provider has retired,
+and the date of the last weekly copy. Listing models costs no quota.
+
+**Logs** of recent requests, including every `console.log` line below, are in
+the Cloudflare dashboard under the Worker's *Logs* tab (`[observability]` in
+`wrangler.toml`), so `wrangler tail` is no longer needed to see what happened
+yesterday.
+
+**Run wrangler only from this folder.** From the repository root, newer
+wrangler versions offer to create a config that would publish the whole
+repository as a website.
 
 `/transcribe` exists because Android will not give a web page a microphone that
 stays open across a whole answer. `dictation.js` records the answer in one piece
@@ -132,9 +178,9 @@ never logged (only its size is), and never reaches the progress database.
 It is only reached if `DICTATION_URL` is filled in on the client, so deploying
 this Worker does not by itself start any recording.
 
-Audio is far larger than text, so that path has its own 8 MB ceiling — roughly
-four minutes of the 16 kHz mono WAV the client sends, comfortably past the
-client's own 3-minute limit.
+A recording may be up to 6 MB (`MAX_AUDIO_BYTES` in `audio.js`): just over three
+minutes of the 16 kHz WAV, past the phone's own 3-minute limit. A bigger one is
+refused with `413 too_large` before it is read.
 
 ## 2. Deploy the Worker
 
@@ -235,7 +281,7 @@ You should get back `classification`, six `scores`, `overall`, `missed` and
 | Response | Meaning |
 |---|---|
 | `403 bad_origin` | `ALLOWED_ORIGINS` is set and this origin is not in it |
-| `500 not_configured` | `GEMINI_API_KEY` secret was never set |
+| `500 not_configured` | no Groq or Gemini key and no Workers AI binding |
 | `502 upstream_400` | Gemini rejected the request — usually a bad or expired key |
 | `502 upstream_429` | Free-tier quota exhausted for now |
 | `502 unparsable` | The model returned prose instead of JSON |

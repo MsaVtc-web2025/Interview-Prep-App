@@ -150,8 +150,8 @@ const Admin = (function () {
     return "﻿" + rows.map(r => r.map(cell).join(",")).join("\r\n");   // BOM: Excel reads Gujarati
   }
 
-  function download(name, text) {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  function download(name, text, type) {
+    const url = URL.createObjectURL(new Blob([text], { type: type || "text/csv;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url;
     a.download = name;
@@ -345,6 +345,297 @@ const Admin = (function () {
     renderSignups();
     fillBatches();
     render();
+    loadAssignments();
+    loadStatus();
+  }
+
+  /* Every row of a query, not just Supabase's first thousand */
+  async function all(build) {
+    const out = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await build().range(from, from + 999);
+      if (error) throw error;
+      out.push.apply(out, data || []);
+      if (!data || data.length < 1000) break;
+    }
+    return out;
+  }
+
+  /* ---------------- What the Worker's jobs last did ----------------
+     system_status, written by the Worker's crons (backend/worker/health.js):
+     the daily keep-awake, and on Mondays the model check and the backup. */
+
+  async function loadStatus() {
+    const box = $("sysStatus");
+    const { data, error } = await sb.from("system_status").select("*");
+    if (error) { box.hidden = true; return; }        // schema.sql not re-run yet
+    const by = {};
+    (data || []).forEach(r => { by[r.key] = r; });
+    const days = r => r ? Math.floor((Date.now() - Date.parse(r.updated_at)) / 86400000) : null;
+    const lines = [];
+    let level = "";
+    const warn = l => { if (level !== "bad") level = l; };
+
+    if (!by.keep_awake) {
+      lines.push("The Worker's daily check has not reported yet. It starts the morning after the Worker is deployed with this version.");
+      warn("warn");
+    } else if (days(by.keep_awake) > 2) {
+      lines.push("<b>The Worker's daily check last ran " + days(by.keep_awake) + " days ago.</b> The free database pauses after 7 quiet days; check the Worker in Cloudflare.");
+      warn("bad");
+    } else {
+      lines.push("Daily check: " + when(by.keep_awake.updated_at, true) + ".");
+    }
+
+    const m = by.models && by.models.value;
+    if (m) {
+      if ((m.missing || []).length) {
+        lines.push("<b>AI models no longer offered: " + esc(m.missing.join(", ")) + ".</b> Marking uses the others meanwhile; set a current id (backend/worker/README.md).");
+        warn("bad");
+      } else {
+        lines.push("AI models: " + (m.ok || []).length + " checked " + when(by.models.updated_at) + ", all available." +
+          ((m.errors || []).length ? " Could not check: " + esc(m.errors.join("; ")) + "." : ""));
+        if ((m.errors || []).length) warn("warn");
+      }
+    }
+    const b = by.backup && by.backup.value;
+    if (b) {
+      const n = Object.keys(b.rows || {}).reduce((s, k) => s + Number(b.rows[k] || 0), 0);
+      lines.push("Weekly copy on the server: " + esc(b.day) + ", " + n + " rows" +
+        ((b.errors || []).length ? " - <b>with errors:</b> " + esc(b.errors.join("; ")) : "") + ".");
+      if ((b.errors || []).length) warn("warn");
+    }
+    box.className = "sys " + level;
+    box.innerHTML = lines.join("<br>");
+    box.hidden = false;
+  }
+
+  /* ---------------- Chapters given to a batch ----------------
+     public.assignments. The app lists them on the student's Practice tab; here
+     each shows how many in the batch have finished it since it was given. */
+
+  let assigns = [];
+
+  async function loadAssignments() {
+    const batch = $("fBatch").value;
+    $("assignCard").hidden = !batch;
+    if (!batch) return;
+    $("assignBatch").textContent = batch;
+    $("assignList").innerHTML = '<p class="muted">Loading…</p>';
+    const { data, error } = await sb.from("assignments").select("*").eq("batch", batch)
+      .order("due_on", { ascending: true, nullsFirst: false }).order("created_at");
+    if ($("fBatch").value !== batch) return;
+    if (error) {
+      $("assignList").innerHTML = '<p class="muted">Could not load the chapters given (' + esc(error.message) + '). Has schema.sql been run again?</p>';
+      return;
+    }
+    assigns = data || [];
+    const inBatch = students.filter(s => s.batch === batch);
+    const ids = inBatch.map(s => s.id);
+    let tries = [];
+    if (assigns.length && ids.length) {
+      try {
+        tries = await all(() => sb.from("quiz_attempts").select("student_id,chapter_id,finished_at,pct")
+          .in("student_id", ids).in("chapter_id", Array.from(new Set(assigns.map(a => a.chapter_id)))));
+      } catch (e) { tries = []; }
+    }
+    if ($("fBatch").value !== batch) return;
+    $("assignList").innerHTML = assigns.length ? assigns.map(a => {
+      const done = new Set(tries.filter(x => x.chapter_id === a.chapter_id && x.finished_at >= a.created_at).map(x => x.student_id));
+      const waiting = inBatch.filter(s => !done.has(s.id) && status(s) === "on");
+      const late = a.due_on && a.due_on < istToday() && waiting.length;
+      return '<div class="arow"><div class="grow"><b>' + esc(TRADE_NAME[a.course] || a.course) + " · Ch. " + esc(a.chapter_no) +
+        " " + esc(a.chapter_title) + "</b>" +
+        '<div class="muted">' + (a.due_on ? (late ? '<span class="pct lo">Was due ' : "Due ") + esc(when(a.due_on)) + (late ? "</span>" : "") : "No due date") +
+        (a.note ? " · " + esc(a.note) : "") + "</div>" +
+        (waiting.length ? "<details><summary>" + waiting.length + " not done yet</summary>" + waiting.map(s => esc(s.name)).join(", ") + "</details>" : "") +
+        '</div><div class="num"><b>' + done.size + "</b> of " + inBatch.length + " done</div>" +
+        '<button class="danger" data-unassign="' + a.id + '">Remove</button></div>';
+    }).join("") : '<p class="muted" style="margin:10px 0 0">No chapter given to this batch yet.</p>';
+  }
+
+  async function unassign(ev) {
+    const b = ev.target.closest("[data-unassign]");
+    if (!b) return;
+    const a = assigns.find(x => x.id === b.dataset.unassign);
+    if (!a || !(await ask("Remove this chapter from " + a.batch + "?",
+      "Students stop seeing it on their Practice tab. Their results are kept.", "Remove", true))) return;
+    const { error } = await sb.from("assignments").delete().eq("id", a.id);
+    if (error) return fail(error);
+    toast("Removed.");
+    loadAssignments();
+  }
+
+  /* The chapters a phone shows for a trade - the same book file, split into
+     the same parts (courses.js), so the id given here is the id the app has */
+  function tradeChapters(trade) {
+    return needContent(trade).then(() => getChapters(trade).map(ch => ({
+      id: ch.id, no: ch.no,
+      title: (ch.part ? "Part " + ch.part.n + " · " : "") + ((ch.titles && ch.titles.en) || ch.title)
+    })));
+  }
+
+  async function fillAssignChapters() {
+    const sel = $("gChapter");
+    sel.innerHTML = "<option>Loading…</option>";
+    sel.disabled = true;
+    try {
+      const list = await tradeChapters($("gTrade").value);
+      sel.innerHTML = list.map(c => '<option value="' + esc(c.id) + '">' + esc(c.no + " · " + c.title) + "</option>").join("");
+      sel.disabled = !list.length;
+    } catch (e) {
+      sel.innerHTML = "<option>Could not load this book</option>";
+    }
+  }
+
+  function openAssign() {
+    const batch = $("fBatch").value;
+    if (!batch) return;
+    const books = TRADES.filter(t => typeof CONTENT_INDEX !== "undefined" && CONTENT_INDEX[t[0]]);
+    $("gTrade").innerHTML = books.map(t => '<option value="' + t[0] + '">' + esc(t[1]) + "</option>").join("");
+    // The trade most of the batch is in
+    const count = {};
+    students.filter(s => s.batch === batch).forEach(s => { count[s.trade] = (count[s.trade] || 0) + 1; });
+    const top = Object.keys(count).sort((a, b) => count[b] - count[a]).find(k => books.some(t => t[0] === k));
+    if (top) $("gTrade").value = top;
+    $("assignForm").reset();
+    if (top) $("gTrade").value = top;
+    $("assignLead").textContent = "For every student in " + batch + ". Only trades with a book in Chapter Quiz are listed.";
+    $("assignMsg").hidden = true;
+    $("assignDlg").hidden = false;
+    fillAssignChapters();
+  }
+
+  async function saveAssign(ev) {
+    ev.preventDefault();
+    const batch = $("fBatch").value, trade = $("gTrade").value, chId = $("gChapter").value;
+    const ch = getChapters(trade).find(c => c.id === chId);
+    if (!batch || !ch) return;
+    const row = {
+      batch: batch, course: trade, chapter_id: ch.id, chapter_no: ch.no,
+      chapter_title: (ch.part ? "Part " + ch.part.n + " · " : "") + ((ch.titles && ch.titles.en) || ch.title),
+      due_on: $("gDue").value || null, note: $("gNote").value.trim()
+    };
+    const { error } = await sb.from("assignments").insert(row);
+    if (error) { $("assignMsg").textContent = "Could not assign: " + error.message; $("assignMsg").hidden = false; return; }
+    $("assignDlg").hidden = true;
+    toast("Assigned. Phones pick it up within the hour.");
+    loadAssignments();
+  }
+
+  /* ---------------- Reports ----------------
+     A month at a glance by batch, and the CSVs the institute and its funders
+     ask for: counts and averages, from the views in schema.sql. */
+
+  function thisMonth() { return istToday().slice(0, 7); }
+
+  async function monthRows() {
+    const start = ($("repMonth").value || thisMonth()) + "-01";
+    const [qm, im, fl] = await Promise.all([
+      all(() => sb.from("quiz_month").select("*").eq("month", start)),
+      all(() => sb.from("interview_month").select("*").eq("month", start)),
+      all(() => sb.from("interview_first_last").select("*"))
+    ]);
+    const by = (list) => { const m = {}; list.forEach(r => { m[r.student_id] = r; }); return m; };
+    const Q = by(qm), I = by(im), F = by(fl);
+    return students.map(s => ({
+      s: s, q: Q[s.id] || null, i: I[s.id] || null, f: F[s.id] || null
+    }));
+  }
+
+  async function renderReports() {
+    $("repRows").innerHTML = '<tr><td colspan="8" class="muted">Loading…</td></tr>';
+    let rowsM;
+    try { rowsM = await monthRows(); }
+    catch (e) {
+      $("repRows").innerHTML = '<tr><td colspan="8" class="muted">Could not load (' + esc(e.message) + "). Has schema.sql been run again?</td></tr>";
+      return;
+    }
+    const groups = {};
+    rowsM.forEach(r => { const b = r.s.batch || "—"; (groups[b] = groups[b] || []).push(r); });
+    const avg = list => list.length ? list.reduce((a, b) => a + b, 0) / list.length : null;
+    const lines = Object.keys(groups).sort().map(b => {
+      const g = groups[b];
+      const quizzes = g.reduce((n, r) => n + Number(r.q ? r.q.quizzes : 0), 0);
+      const answers = g.reduce((n, r) => n + Number(r.i ? r.i.answers : 0), 0);
+      const qAvg = avg(g.filter(r => r.q).map(r => Number(r.q.quiz_avg)));
+      const iAvg = avg(g.filter(r => r.i).map(r => Number(r.i.interview_avg)));
+      const eligible = g.filter(r => r.f && Number(r.f.answers) >= 10);
+      const better = eligible.filter(r => Number(r.f.last5_avg) >= Number(r.f.first5_avg) + 0.5);
+      return "<tr><td>" + esc(b) + '</td><td class="num">' + g.length + '</td><td class="num">' + g.filter(r => r.q || r.i).length +
+        '</td><td class="num">' + quizzes + '</td><td class="num">' + pct(qAvg) + '</td><td class="num">' + answers +
+        '</td><td class="num">' + score(iAvg) + '</td><td class="num">' + (eligible.length ? better.length + " of " + eligible.length : "—") + "</td></tr>";
+    });
+    $("repRows").innerHTML = lines.join("") || '<tr><td colspan="8" class="muted">No students.</td></tr>';
+    $("repLead").textContent = "Used the app = finished a chapter quiz or answered an interview question that month (India time). " +
+      "Improving = their latest five interview answers average at least half a mark above their first five; only students with ten answers or more are counted.";
+  }
+
+  function openReports() {
+    if (!$("repMonth").value) $("repMonth").value = thisMonth();
+    $("repBatchCsv").disabled = !$("fBatch").value;
+    $("repDlg").hidden = false;
+    renderReports();
+  }
+
+  async function reportCsv() {
+    try {
+      const month = $("repMonth").value || thisMonth();
+      const list = await monthRows();
+      const rows = [["MSA-VTC · Muniseva Ashram Vocational Training Centre - Interview Prep, " + month],
+        ["Name", "Batch", "Trade", "Chapter quizzes finished", "Quiz average %", "Interview answers", "Interview average /10",
+         "First 5 answers average", "Latest 5 answers average", "All-time interview answers", "Last seen"]];
+      list.filter(r => !$("fBatch").value || r.s.batch === $("fBatch").value).forEach(r => rows.push([
+        r.s.name, r.s.batch, TRADE_NAME[r.s.trade] || r.s.trade,
+        r.q ? r.q.quizzes : 0, r.q ? r.q.quiz_avg : "", r.i ? r.i.answers : 0, r.i ? r.i.interview_avg : "",
+        r.f ? r.f.first5_avg : "", r.f ? r.f.last5_avg : "", r.f ? r.f.answers : 0,
+        r.s.last_seen_at ? when(r.s.last_seen_at, true) : ""
+      ]));
+      download("msa-vtc-report-" + month + ($("fBatch").value ? "-" + $("fBatch").value : "") + ".csv", csv(rows));
+    } catch (e) { fail(e); }
+  }
+
+  /* Every student of the chosen batch, chapter by chapter, and their interview practice */
+  async function batchCsv() {
+    const batch = $("fBatch").value;
+    if (!batch) return toast("Choose a batch in the filter first.");
+    const list = students.filter(s => s.batch === batch);
+    const ids = list.map(s => s.id), name = {};
+    list.forEach(s => { name[s.id] = s.name; });
+    try {
+      const [chap, intv] = await Promise.all([
+        all(() => sb.from("chapter_progress").select("*").in("student_id", ids)),
+        all(() => sb.from("interview_progress").select("*").in("student_id", ids))
+      ]);
+      const rows = [["MSA-VTC · Muniseva Ashram Vocational Training Centre - " + batch + ", " + istToday()], [],
+        ["Chapter quiz"], ["Student", "Trade", "Chapter", "Title", "Attempts", "Best %", "Last %", "Average %", "Last done"]];
+      chap.sort((a, b) => String(name[a.student_id]).localeCompare(name[b.student_id]) || (parseFloat(a.chapter_no) || 0) - (parseFloat(b.chapter_no) || 0))
+        .forEach(r => rows.push([name[r.student_id], TRADE_NAME[r.course] || r.course, r.chapter_no, r.chapter_title,
+          r.attempts, r.best_pct, r.last_pct, r.avg_pct, when(r.last_at)]));
+      rows.push([], ["Interview practice"], ["Student", "Section", "Mock interviews", "Answers", "Average /10", "Best /10", "AI-marked", "Last done"]);
+      intv.sort((a, b) => String(name[a.student_id]).localeCompare(name[b.student_id]))
+        .forEach(r => rows.push([name[r.student_id], TRADE_NAME[r.course] || r.course, r.rounds, r.answers, r.avg_score, r.best_score, r.ai_marked, when(r.last_at)]));
+      download("msa-vtc-" + batch.replace(/\s+/g, "-") + "-results-" + istToday() + ".csv", csv(rows));
+    } catch (e) { fail(e); }
+  }
+
+  /* ---------------- A backup to keep ----------------
+     The Worker copies every table into the database's own storage each
+     Monday, which undoes a mistake but not the loss of the project. This is
+     the copy for the institute's drive, once a term. */
+  async function downloadBackup() {
+    const ok = await ask("Download a backup of everything?",
+      "One file with every student's name, mobile number and access code, and all results. Keep it on the institute's drive only, never in email or chat.",
+      "Download", false);
+    if (!ok) return;
+    toast("Preparing the backup…");
+    try {
+      const out = { app: "MSA-VTC Interview Prep", exported_at: new Date().toISOString(), tables: {} };
+      for (const t of ["students", "signup_codes", "devices", "quiz_attempts", "interview_answers", "ai_usage", "assignments", "admins"]) {
+        out.tables[t] = await all(() => sb.from(t).select("*"));
+      }
+      download("msa-vtc-backup-" + istToday() + ".json", JSON.stringify(out, null, 1), "application/json");
+      toast("Backup downloaded: " + Object.keys(out.tables).map(t => out.tables[t].length).reduce((a, b) => a + b, 0) + " rows.");
+    } catch (e) { fail(e); }
   }
 
   function fillBatches() {
@@ -628,6 +919,7 @@ const Admin = (function () {
     await load();
     $("fBatch").value = base.batch;
     render();
+    loadAssignments();
     showCodes(made, made.length + " students added to " + base.batch + ". Print or download the codes to hand out.");
   }
 
@@ -805,6 +1097,18 @@ const Admin = (function () {
     $("mfaForm").addEventListener("submit", mfaEnrolVerify);
     $("mfaCancel").addEventListener("click", mfaEnrolCancel);
     $("btnDeleteBatch").addEventListener("click", deleteBatch);
+    $("fBatch").addEventListener("change", loadAssignments);
+    $("btnAssign").addEventListener("click", openAssign);
+    $("gTrade").addEventListener("change", fillAssignChapters);
+    $("assignForm").addEventListener("submit", saveAssign);
+    $("assignCancel").addEventListener("click", () => { $("assignDlg").hidden = true; });
+    $("assignList").addEventListener("click", unassign);
+    $("btnReports").addEventListener("click", openReports);
+    $("repMonth").addEventListener("change", renderReports);
+    $("repCsv").addEventListener("click", reportCsv);
+    $("repBatchCsv").addEventListener("click", batchCsv);
+    $("repDone").addEventListener("click", () => { $("repDlg").hidden = true; });
+    $("btnBackup").addEventListener("click", downloadBackup);
     ["q", "fTrade", "fBatch", "fStatus"].forEach(id => $(id).addEventListener("input", render));
     $("btnReload").addEventListener("click", load);
     $("btnCsv").addEventListener("click", listCsv);
@@ -844,6 +1148,8 @@ const Admin = (function () {
       else if (!$("batchDlg").hidden) $("batchDlg").hidden = true;
       else if (!$("signupDlg").hidden) $("signupDlg").hidden = true;
       else if (!$("mfaDlg").hidden) mfaEnrolCancel();
+      else if (!$("assignDlg").hidden) $("assignDlg").hidden = true;
+      else if (!$("repDlg").hidden) $("repDlg").hidden = true;
       else if (!$("detail").hidden) closeStudent();
     });
   }

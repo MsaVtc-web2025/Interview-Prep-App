@@ -124,7 +124,7 @@ const Quiz = (function () {
     const list = COURSES.filter(c => c.mode === "technical" && (!tc || c === tc));
     el.innerHTML = list.map(c => {
       const i = COURSES.indexOf(c);    // keeps each course's colour fixed
-      const n = getChapters(c.id).length;
+      const n = chapterCount(c.id);       // from content-index.js until the book is loaded
       const meta = n
         ? '<div class="mt">' + esc(t("quiz.nChapters", { n: n })) + "</div>"
         : '<div class="mt soon">' + esc(t("quiz.soon")) + "</div>";
@@ -141,12 +141,25 @@ const Quiz = (function () {
 
   /* ---------------- The chapter list ---------------- */
 
+  /* The book is loaded the first time it is opened (courses.js needContent).
+     From the phone's cache that is a blink; on a first visit with no cache it
+     is a download, so the screen opens at once and says it is loading. */
   function openChapters(cid) {
     const c = getCourse(cid || listCid);
-    if (!c || !getChapters(c.id).length) { goTab("practice"); return; }
+    if (!c || !hasBook(c.id)) { goTab("practice"); return; }
     listCid = c.id;
-    renderChapters();
+    if (getChapters(c.id).length) { renderChapters(); show("chapters"); return; }
+    $("chapIcon").textContent = c.icon;
+    $("chapName").textContent = tCourse(c, "name");
+    $("chapLead").textContent = t("quiz.loading");
+    $("chapList").innerHTML = "";
     show("chapters");
+    needContent(c.id).then(() => {
+      if (listCid !== c.id || $("scChapters").hidden) return;     // left meanwhile
+      renderChapters();
+    }, () => {
+      if (listCid === c.id) $("chapLead").textContent = t("quiz.loadFail");
+    });
   }
 
   function renderChapters() {
@@ -206,7 +219,7 @@ const Quiz = (function () {
     return {
       id: "quiz." + run.cid + "." + run.ch.id + "." + i + "." + v.lang,
       q: v.q, en: v.a, cat: topic(b) || chTitle(run.ch),
-      quiz: true, i: i, qlang: v.lang, alts: versions(b)
+      quiz: true, i: i, qlang: v.lang, alts: versions(b), cid: run.cid
     };
   }
 
@@ -266,6 +279,13 @@ const Quiz = (function () {
   function progress() { return (run.idx + 1) + "/" + run.ch.qs.length; }
   function atLast() { return !!run && run.idx >= run.ch.qs.length - 1; }
   function title() { return run ? t("quiz.ch", { no: run.ch.no }) : ""; }
+
+  /* A chapter's name in the app's language, for the assigned-chapter list -
+     null until that trade's book is loaded */
+  function chapterName(cid, chId) {
+    const ch = getChapters(cid).length ? findChapter(cid, chId) : null;
+    return ch ? chTitle(ch) : null;
+  }
 
   /* ---------------- Marking ---------------- */
 
@@ -475,17 +495,27 @@ const Quiz = (function () {
      "Safety") says little about whether this answer is right; a word in
      three answers ("Interlock", "ઘર્ષણ") says a lot. So every word weighs
      log(1 + answers / answers that have it), counted over every book answer
-     in every course, once. */
-  let weights = null;
+     of that trade's book, once per book.
+
+     Per book, because a phone loads only its own trade's book (courses.js
+     needContent): counted over whatever happened to be loaded, a verdict
+     would change with what the student had opened before. Measured with
+     tools/test.js on 2026-11-16: per book and across both books both make 48
+     errors in 14,706 checks. */
+  const weightsBy = Object.create(null);
+  function weightsFor(cid) {
+    const key = cid && CHAPTERS[cid] ? cid : "*";
+    if (weightsBy[key]) return weightsBy[key];
+    const df = Object.create(null);
+    let n = 0;
+    (key === "*" ? Object.keys(CHAPTERS) : [key]).forEach(c => getChapters(c).forEach(ch => ch.qs.forEach(b =>
+      versions(b).forEach(v => { n++; words(v.a).forEach(x => { df[x] = (df[x] || 0) + 1; }); }))));
+    return (weightsBy[key] = { df: df, n: Math.max(n, 1) });
+  }
+  let curWeights = null;
   function weightOf(w) {
-    if (!weights) {
-      const df = Object.create(null);
-      let n = 0;
-      Object.keys(CHAPTERS).forEach(cid => getChapters(cid).forEach(ch => ch.qs.forEach(b =>
-        versions(b).forEach(v => { n++; words(v.a).forEach(x => { df[x] = (df[x] || 0) + 1; }); }))));
-      weights = { df: df, n: Math.max(n, 1) };
-    }
-    return Math.log(1 + weights.n / (1 + (weights.df[w] || 0)));
+    const W = curWeights || weightsFor(null);
+    return Math.log(1 + W.n / (1 + (W.df[w] || 0)));
   }
 
   /* "I don't know" in any of the three languages - a short answer that only
@@ -595,6 +625,7 @@ const Quiz = (function () {
   /* Word match against the book answer, in whichever of its languages the
      student came closest to - they may answer in any of the three. */
   function offline(ans, q) {
+    curWeights = weightsFor(q && q.cid);
     const saidAll = words(ans);
     const alts = q.alts && q.alts.length ? q.alts : [{ q: q.q, a: q.en }];
     if (DONT_KNOW.test(String(ans || "")) && saidAll.length <= 6) {
@@ -844,8 +875,11 @@ const Quiz = (function () {
 
   function openReport(cid, chId) {
     rep = { cid: cid, chId: chId };
-    if (!renderReport()) { openChapters(cid); return; }
-    show("qreport");
+    needContent(cid).then(() => {
+      if (!rep || rep.cid !== cid || rep.chId !== chId) return;
+      if (!renderReport()) { openChapters(cid); return; }
+      show("qreport");
+    }, () => openChapters(cid));
   }
 
   const BADGE = { right: "✓", partial: "½", wrong: "✗", skip: "–" };
@@ -917,6 +951,113 @@ const Quiz = (function () {
     return true;
   }
 
+  /* ---------------- Sharing the result ----------------
+     The report card's summary as a picture, through the phone's own share
+     sheet (WhatsApp, a parent, the instructor). Drawn here, on the phone, so it
+     works offline and nothing is uploaded by the app. Only the summary is in
+     it - the chapter, the score and the counts - never the answers. Where a
+     phone cannot share a picture, the same summary goes as text. */
+
+  function loadImg(src) {
+    return new Promise(resolve => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = () => resolve(null);
+      im.src = src;
+    });
+  }
+
+  function wrapLines(g, text, maxW) {
+    const out = [];
+    let line = "";
+    String(text).split(/\s+/).forEach(w => {
+      const tryLine = line ? line + " " + w : w;
+      if (g.measureText(tryLine).width > maxW && line) { out.push(line); line = w; }
+      else line = tryLine;
+    });
+    if (line) out.push(line);
+    return out.slice(0, 3);
+  }
+
+  function drawCard(r, c, ch, logo) {
+    const W = 900, H = 1125;
+    const cv = document.createElement("canvas");
+    cv.width = W; cv.height = H;
+    const g = cv.getContext("2d");
+    const font = (wt, px) => wt + " " + px + 'px "Noto Sans Gujarati","Noto Sans Devanagari","Nirmala UI",-apple-system,"Segoe UI",Roboto,Arial,sans-serif';
+    const col = p => p >= 75 ? "#0d7a4f" : p >= 50 ? "#8a5a00" : "#c0392b";
+
+    g.fillStyle = "#eef3fd"; g.fillRect(0, 0, W, H);
+    g.fillStyle = "#ffffff";
+    g.beginPath(); g.roundRect ? g.roundRect(50, 50, W - 100, H - 100, 40) : g.rect(50, 50, W - 100, H - 100); g.fill();
+    g.textAlign = "center";
+    if (logo) g.drawImage(logo, W / 2 - 55, 95, 110, 110 * (logo.height / logo.width || 1));
+
+    g.fillStyle = "#55657f"; g.font = font("700", 24);
+    g.fillText("MSA-VTC · MUNISEVA ASHRAM VOCATIONAL TRAINING CENTRE", W / 2, 260);
+    g.fillStyle = "#2447c4"; g.font = font("650", 32);
+    g.fillText(tCourse(c, "name") + " · " + t("quiz.ch", { no: ch.no }), W / 2, 320);
+    g.fillStyle = "#101a33"; g.font = font("750", 42);
+    wrapLines(g, chTitle(ch), W - 200).forEach((l, i) => g.fillText(l, W / 2, 380 + i * 52));
+
+    // The ring
+    const cx = W / 2, cy = 640, R = 150;
+    g.lineWidth = 26; g.lineCap = "round";
+    g.strokeStyle = "#eef1f7"; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = col(r.pct); g.beginPath();
+    g.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.001, r.pct / 100)); g.stroke();
+    g.fillStyle = col(r.pct); g.font = font("800", 92); g.textBaseline = "middle";
+    g.fillText(r.pct + "%", cx, cy + 4);
+    g.textBaseline = "alphabetic";
+
+    // Right / partly / wrong / skipped
+    const cells = [["right", "#0d7a4f", "#e2f5ec"], ["partial", "#8a5a00", "#fdf1dc"], ["wrong", "#c0392b", "#fdeaea"], ["skip", "#54627c", "#eceff4"]];
+    const cw = (W - 200 - 3 * 20) / 4;
+    cells.forEach(([k, fg, bg], i) => {
+      const x = 100 + i * (cw + 20), y = 850;
+      g.fillStyle = bg; g.beginPath(); g.roundRect ? g.roundRect(x, y, cw, 120, 20) : g.rect(x, y, cw, 120); g.fill();
+      g.fillStyle = fg; g.font = font("750", 48); g.fillText(String(r.cnt[k] || 0), x + cw / 2, y + 62);
+      g.fillStyle = "#55657f"; g.font = font("600", 22); g.fillText(t(VKEY[k]), x + cw / 2, y + 100);
+    });
+
+    const nm = userName();
+    const when = new Date(r.ts).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+    g.fillStyle = "#55657f"; g.font = font("500", 26);
+    g.fillText((nm ? nm + " · " : "") + when, W / 2, 1035);
+    return cv;
+  }
+
+  function shareReport() {
+    if (!rep) return;
+    const c = getCourse(rep.cid), ch = findChapter(rep.cid, rep.chId);
+    const r = c && ch ? store(rep.cid)[rep.chId] : null;
+    if (!r) return;
+    const text = t("quiz.shareText", { p: r.pct, ch: chTitle(ch), trade: tCourse(c, "name") });
+    const asText = () => navigator.share
+      ? navigator.share({ text: text }).catch(() => {})
+      : (navigator.clipboard ? navigator.clipboard.writeText(text).then(() => toast(t("quiz.copied")), () => {}) : null);
+
+    loadImg("./logo.png").then(logo => {
+      const cv = drawCard(r, c, ch, logo);
+      cv.toBlob(blob => {
+        if (!blob) return asText();
+        const file = new File([blob], "msa-vtc-" + rep.cid + "-" + ch.no + ".png", { type: "image/png" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file], text: text }).catch(() => {});
+        } else if (navigator.share) {
+          asText();
+        } else {
+          // A computer with no share sheet: save the picture
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = file.name;
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+        }
+      }, "image/png");
+    });
+  }
+
   /* Throw away an unfinished chapter - a mock interview is starting, and it
      must not run as a quiz. */
   function drop() { run = null; lastMark = null; }
@@ -928,6 +1069,8 @@ const Quiz = (function () {
     on, begin, next, current, choices, progress, atLast, title,
     mark, record, skip, showResult, speak, relocalize, finish,
     renderTrades, openChapters, renderChapters, openReport, renderReport,
-    again, backToChapters, drop
+    again, backToChapters, drop, chapterName, shareReport,
+    // for tools/test.js - the offline checker, run headless over every book answer
+    _test: { offline, versions, words }
   };
 })();

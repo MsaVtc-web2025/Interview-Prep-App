@@ -49,7 +49,15 @@ Three tabs: **Home** (progress), **Practice**, **Profile**.
 chapter, asked in the app's language. Answers are checked on the phone against
 the book answer, instantly and offline. A long chapter is offered as parts,
 one per section of the book. There is a multiple-choice mode for phones whose
-microphone works badly. Every finished chapter gives a report card.
+microphone works badly. Every finished chapter gives a report card, which the
+student can share as a picture (WhatsApp, a parent) with **Share my result**:
+the score and counts only, never the answers.
+
+Chapters an instructor has **assigned** to the student's batch appear at the
+top of Practice, with the due date and whether the student has done them.
+Tapping one opens it.
+
+The app follows the phone's **dark mode** setting.
 
 | Trade | Chapter quiz |
 |---|---|
@@ -68,8 +76,9 @@ grammar corrections and a model answer.
 - **Chapter quiz**: on the phone, against the book answer, in all three
   languages at once. It weighs rare words more than common ones, gives no
   credit for repeating the question, and marks an opposite ("minimum" for
-  "maximum") wrong. Measured on 24,129 generated answers, 1.3% of verdicts are
-  off.
+  "maximum") wrong. Every change is checked against every book answer in
+  every language, typed and as speech recognition writes it (14,706 checks):
+  0.33% of verdicts are off, most of them another question's answer passed.
 - **Interview, with AI marking on** (the default): the answer goes to an AI
   service that reads it for meaning and writes the advice in the student's
   language. A badge on the result says **Marked by AI**.
@@ -95,12 +104,21 @@ retention periods, is in `docs/DATA-RETENTION.md`.
 ### The admin page
 
 Instructors sign in with their email, password and (once set up) a code from
-an authenticator app. From there: add students one at a time or a whole batch,
-make a sign-up code for everyone, hand out codes (print or CSV), change or
-switch off a code, set an access end date, set each student's AI marks per
-day (150 by default), see results chapter by chapter, download CSVs, and delete
-a finished batch. The set-up steps are in
-[`backend/supabase/README.md`](backend/supabase/README.md).
+an authenticator app. From there:
+
+- add students one at a time or a whole batch, make a sign-up code for
+  everyone, hand out codes (print or CSV), change or switch off a code, set an
+  access end date and each student's AI marks per day (150 by default);
+- **assign a chapter** to a batch with a due date, and see who has done it;
+- see results chapter by chapter, and **Reports**: a month by batch (who used
+  the app, quizzes, averages, who is improving), the month by student as CSV,
+  and a batch's full results as CSV;
+- **download a backup** of everything to keep on the institute's drive, and
+  delete a finished batch.
+
+A line at the top says when the Worker's daily check last ran, whether every
+AI model is still offered, and when the weekly copy was made. The set-up steps
+are in [`backend/supabase/README.md`](backend/supabase/README.md).
 
 ### Settings students can change (Profile)
 
@@ -149,9 +167,13 @@ for each language.
 | Students and results | `backend/supabase/` (Postgres) | Supabase free plan | ₹0 |
 | Admin page | `admin.html`, `admin.js` | GitHub Pages, talks to Supabase directly | ₹0 |
 
-AI providers, in the order tried: Groq (Llama, Whisper), then Gemini. Both on
-free tiers. The Worker rests a model whose quota is used up and tells the app
+AI providers, in the order tried: Groq (Llama, Whisper), then Gemini, then
+Cloudflare Workers AI (Llama, Whisper) on the Worker's own account. All on free
+tiers. The Worker rests a model whose quota is used up and tells the app
 "busy" when all are. Details in [`backend/worker/README.md`](backend/worker/README.md).
+
+Spoken answers go up as Opus (about a twelfth of the size of WAV) for English
+and Hindi, and as WAV for Gujarati, whose first reader is Gemini.
 
 ### Running it on a computer
 
@@ -164,18 +186,44 @@ npx --yes http-server . -p 8123 -c-1
 Then open `http://localhost:8123`. The service worker, the microphone and
 speech all work on `localhost`.
 
-### Releasing
+### Before every commit
 
-Every file the phone uses is listed in `ASSETS` in `sw.js` and cached under one
-name. **Whenever any file changes, bump `CACHE` in `sw.js`** (v71 → v72). A
-phone that opens the app online then installs the new version as a whole and
-reloads itself between screens. Without the bump, installed phones keep the
-old version for ever.
+```bash
+node tools/build.js
+```
 
-The Worker is deployed separately, from `backend/worker/`, with
+```bash
+node tools/test.js
+```
+
+`tools/build.js` writes `content-index.js` (which trade has a book) and the
+file list and cache name in `sw.js`. The cache name is a hash of every file the
+app loads, so any change gives a new version, and a phone that opens the app
+online installs it as a whole and reloads itself between screens. Nothing is
+bumped by hand any more.
+
+`tools/test.js` checks that every interface key exists in all three
+languages, that every question bank and book is complete in gu, en and hi,
+the offline interview scorer's cases, and runs the chapter-quiz checker over
+every book answer in every language (14,706 checks, 48 errors today). Add
+`--quick` to skip that last part.
+
+GitHub runs both on every push (`.github/workflows/check.yml`) and marks the
+commit red if either fails. Nothing to install: plain Node, no packages.
+
+The Worker is deployed separately, from `backend/worker/` only, with
 `wrangler deploy`. The database schema is applied by pasting
 `backend/supabase/schema.sql` into the Supabase SQL editor; it is safe to run
 again.
+
+### What a phone loads
+
+Only English and the interview banks load at start. Gujarati and Hindi
+(`i18n-gu.js`, `i18n-hi.js`) load when chosen, and a trade's book
+(`chapters-*.js`, `mcq-*.js`) when it is first opened. The student's own trade
+and any trade with a chapter assigned load in the background a moment after
+start. The service worker still caches all of it at install, so everything
+works offline. A launch parses about 0.9 MB of script instead of 3.1 MB.
 
 ### File layout
 
@@ -183,24 +231,30 @@ again.
 |---|---|
 | `index.html` | Every screen and all the CSS |
 | `app.js` | Screens, the interview round, the spoken exchange, settings, consent, access UI |
-| `quiz.js` | Chapter Quiz: chapter list, the offline checker, report card |
+| `quiz.js` | Chapter Quiz: chapter list, the offline checker, report card and its share picture |
 | `speech.js` | Speaking and listening through the Web Speech API, with the Android quirks handled |
-| `dictation.js` | Records a whole answer as one WAV and sends it to the Worker (AI marking on only) |
+| `dictation.js` | Records a whole answer (Opus and WAV) and uploads it to the Worker (AI marking on only) |
+| `dictation-worklet.js` | The recorder's audio-thread part (AudioWorklet) |
 | `judge.js` | AI marking client: payload, cache, busy state, merge with the offline score |
 | `access.js` | Access codes and sending scores to the institute |
 | `scoring.js` | Offline interview marking, grammar rules, the safety gate |
 | `stats.js` | The Home dashboard |
 | `avatar.js` | The interviewer tile and its status badge |
-| `i18n.js` | Every interface string in three languages |
+| `i18n.js` | Every interface string in English, and the language loader |
+| `i18n-gu.js`, `i18n-hi.js` | The same strings in Gujarati and Hindi |
 | `i18n-content.js` | Course names, category names and safety-point labels in three languages |
-| `courses.js` | Course and chapter registry; splits long chapters into parts |
+| `courses.js` | Course and chapter registry; splits long chapters into parts; loads a book when needed |
+| `content-index.js` | Written by `tools/build.js`: each trade's book files and chapter count |
 | `questions.js`, `bank-*.js` | Interview questions: 13 general, 10 per trade |
 | `chapters-*.js`, `mcq-*.js` | Book questions and their multiple-choice distractors (CNC, Nursing) |
-| `sw.js` | Offline cache; `CACHE` is the release number |
+| `sw.js` | Offline cache; its file list and cache name are written by `tools/build.js` |
 | `admin.html`, `admin.js` | The instructors' page |
 | `backend/worker/` | The Cloudflare Worker and its README |
 | `backend/supabase/` | `schema.sql`, optional `insights.sql` for Looker Studio, and the README |
-| `tools/*.html` | Manual test pages: scoring benchmark, microphone, voices |
+| `tools/build.js`, `tools/test.js` | The build and the checks (see above) |
+| `tools/import.js`, `tools/templates/` | Trainers' spreadsheets into question files (see below) |
+| `tools/*.html` | Manual test pages: scoring, microphone, voices |
+| `.github/workflows/check.yml` | Runs the build check and the tests on every push |
 | `docs/` | The enhancement plan and the data-retention rule |
 
 ### The six interview criteria
@@ -216,7 +270,34 @@ again.
 
 Technical modes weight accuracy most and accept a short correct answer.
 
-### Adding an interview question
+### New questions from a spreadsheet
+
+Trainers fill in a copy of a template in `tools/templates/`, in Excel or Google
+Sheets, keeping the first row as it is:
+
+- `interview-questions.csv`: new interview questions for any course;
+- `chapter-book.csv`: a whole trade's book for Chapter Quiz, with optional
+  wrong answers for multiple choice.
+
+One `.xlsx` can hold both kinds on separate sheets. Then:
+
+```bash
+node tools/import.js trainers-file.xlsx --dry-run
+```
+
+```bash
+node tools/import.js trainers-file.xlsx
+```
+
+The first command only checks: every problem is listed with its sheet and row
+(a missing translation, an id already used, a category with no English or
+Hindi name), and formal words students do not say (સલામતી, दबाव) are flagged.
+Nothing is written until there are no problems. New interview questions go at
+the end of the course's bank; a book becomes `chapters-<trade>.js` and
+`mcq-<trade>.js` (an existing book needs `--replace`). Then run the build and
+the tests as above. A new book needs no other change: the build adds it.
+
+### Adding an interview question by hand
 
 Open the file for the course (`questions.js`, `bank-cnc.js` and so on) and add
 after the last question:
@@ -251,10 +332,12 @@ after the last question:
 
 1. Copy any `bank-*.js` to `bank-<name>.js` and change the `registerCourse` call.
 2. Add its `<script>` line in `index.html` after the other banks.
-3. Add the filename to `ASSETS` in `sw.js` and bump `CACHE`.
-4. Add the trade to `TRADES` in `admin.js` and to `COURSE_I18N` in `i18n-content.js`.
+3. Add the trade to `TRADES` in `admin.js` and to `COURSE_I18N` in `i18n-content.js`.
+4. Run `node tools/build.js` and `node tools/test.js`.
 
-### Adding a trade's book to Chapter Quiz
+### Adding a trade's book to Chapter Quiz by hand
+
+The spreadsheet route above is easier. By hand:
 
 1. Create `chapters-<course id>.js` with `registerChapters("<course id>", [...])`:
    one `{ id, no, title, titles: { en, hi }, qs: [{ t, q, a, en: { q, a }, hi: { q, a } }] }`
@@ -265,21 +348,21 @@ after the last question:
 2. Optionally `mcq-<course id>.js` with three wrong options per question and
    language (copy `mcq-nursing.js`). Without it the multiple-choice mode uses
    other questions' answers.
-3. Add both `<script>` lines in `index.html`, both files to `ASSETS` in
-   `sw.js`, and bump `CACHE`.
+3. Run `node tools/build.js`. Books are not `<script>` tags; the build lists
+   them in `content-index.js` and the app loads one when it is opened.
 
 A chapter of more than 25 questions whose sections each hold at least 10 is
 offered as parts (`PART_MAX`, `PART_MIN` in `courses.js`). Write each question
 the way an interviewer says it aloud: the full name of a tool or unit, no
 brackets, acronyms only where they are said as letters at work.
 
-### Tests
+### Manual test pages
 
-`tools/scoring-test.html` runs the offline interview scorer over every
-question; `tools/mic-test.html` and `tools/mic-restart-test.html` exercise the
-microphone handling; `tools/voices.html` previews installed voices. Open them
-in a browser; every line should be green. The chapter-quiz benchmark numbers in
-Part 1 come from a run over every book answer in every language.
+`tools/test.js` covers what can run without a phone. For the rest,
+`tools/mic-test.html` and `tools/mic-restart-test.html` exercise the
+microphone handling and `tools/voices.html` previews installed voices; open
+them on a phone. `tools/scoring-test.html` is the browser version of the
+scoring cases.
 
 ### What was removed, and why
 

@@ -75,7 +75,42 @@ function loadState() {
   } catch (e) {}
 }
 
-const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) {} };
+/* Phone storage holds about 5 MB for the whole app, and every answer's text
+   used to be kept for ever: a year of daily practice could fill it, and the
+   failed save was swallowed, so new progress was lost without a word.
+
+   Now only the newest KEEP_TEXT interview answers keep their text (the
+   history and report rows show it); older ones keep their scores and lose
+   the words. If storage is still full, older text goes too, and the student
+   is told once. */
+const KEEP_TEXT = 200;
+
+function trimAnswerText(keep) {
+  const withText = [];
+  Object.keys(state.courses).forEach(id => {
+    ((state.courses[id] && state.courses[id].history) || []).forEach(e => { if (e.answer) withText.push(e); });
+  });
+  if (withText.length <= keep) return 0;
+  withText.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  withText.slice(keep).forEach(e => { delete e.answer; });
+  return withText.length - keep;
+}
+
+let storageWarned = false;
+function save() {
+  const put = () => { localStorage.setItem(STORE, JSON.stringify(state)); return true; };
+  try { return put(); } catch (e) {}
+  // Full: drop older answer text and the AI's cached replies, and try again
+  trimAnswerText(40);
+  try { if (typeof Judge !== "undefined") Judge.clearCache(); } catch (e) {}
+  try { return put(); } catch (e) {
+    if (!storageWarned) {
+      storageWarned = true;
+      try { toast(t("err.storageFull")); } catch (e2) {}
+    }
+    return false;
+  }
+}
 
 function bucket(id) {
   if (!state.courses[id]) state.courses[id] = { history: [], asked: [], pos: 0 };
@@ -180,8 +215,57 @@ function paintPracticeMode() {
   $("pracLead").textContent = t(m === "chapter" ? "quiz.lead" : "prac.lead");
 }
 
+/* ---------------- Assigned chapters ----------------
+
+   What the instructor gave this student's batch (admin.html -> Assign a
+   chapter), from the Worker's /me (access.js assignments). Shown above the
+   tiles in both practice modes. A chapter counts as done once it has been
+   finished after it was assigned. Tapping one opens it straight away. */
+
+function istDay(ms) { return new Date((ms || Date.now()) + 5.5 * 3600000).toISOString().slice(0, 10); }
+
+function dueLabel(day) {
+  try {
+    return new Date(day + "T00:00:00").toLocaleDateString(getLang() === "en" ? "en-IN" : getLang() + "-IN",
+      { weekday: "short", day: "numeric", month: "short" });
+  } catch (e) { return day; }
+}
+
+function paintAssignments() {
+  const box = $("assignBox");
+  if (!box) return;
+  const list = Access.enabled() ? Access.assignments().filter(a => getCourse(a.course)) : [];
+  if (!list.length) { box.hidden = true; box.innerHTML = ""; return; }
+  const today = istDay();
+  box.innerHTML = '<h2 class="sec">' + esc(t("assign.title")) + "</h2>" + list.map((a, i) => {
+    const c = getCourse(a.course);
+    const last = state.quiz && state.quiz[a.course] && state.quiz[a.course][a.chapter];
+    const done = !!(last && last.ts >= (a.at || 0));
+    const late = !done && a.due && a.due < today;
+    const status = done ? '<span class="astate done">' + esc(t("assign.done", { p: last.pct })) + "</span>"
+      : late ? '<span class="astate late">' + esc(t("assign.late")) + "</span>"
+      : '<span class="astate">' + esc(t("assign.todo")) + "</span>";
+    const name = Quiz.chapterName(a.course, a.chapter) || a.title || a.chapter;
+    const when = a.due ? t(late ? "assign.wasDue" : "assign.due", { date: dueLabel(a.due) }) : "";
+    return '<div class="chrow"><button class="chgo" data-a="' + i + '">' +
+      '<span class="no">' + esc(a.no || c.icon) + "</span>" +
+      '<span class="tx"><span class="nm">' + esc(name) + "</span>" +
+      '<span class="mt">' + esc([tCourse(c, "name"), when].filter(Boolean).join(" · ")) + "</span>" +
+      (a.note ? '<span class="anote">' + esc(a.note) + "</span>" : "") + "</span>" +
+      status + "</button></div>";
+  }).join("");
+  box.hidden = false;
+  Array.prototype.forEach.call(box.querySelectorAll("[data-a]"), b => {
+    b.addEventListener("click", () => {
+      const a = list[+b.getAttribute("data-a")];
+      if (a) startChapterQuiz(a.course, a.chapter);
+    });
+  });
+}
+
 function renderTiles() {
   paintPracticeMode();
+  paintAssignments();
   if (practiceMode() === "chapter") { Quiz.renderTrades($("tiles")); return; }
 
   $("tiles").innerHTML = visibleCourses().map(c => {
@@ -653,12 +737,19 @@ function chooseMcq(i) {
   Quiz.speak(r);
 }
 
+/* From the chapter list the book is already loaded. From an assignment on the
+   Practice tab it may not be yet (courses.js needContent). */
 function startChapterQuiz(cid, chId) {
   const c = getCourse(cid);
-  if (!c || !Quiz.begin(cid, chId)) return;
+  if (!c) return;
   Speech.prime();                 // a user tap - TTS has to be woken right here
-  course = c;
-  openRun();
+  const go = () => {
+    if (!Quiz.begin(cid, chId)) return;
+    course = c;
+    openRun();
+  };
+  if (getChapters(cid).length) go();
+  else needContent(cid).then(go, () => toast(t("quiz.loadFail")));
 }
 
 function openRun() {
@@ -1286,6 +1377,7 @@ function submit(text, judged) {
           q: q.q, cat: q.cat, answer: ans, secs: secs
         }, fields);
         bucket(c.id).history.push(entry);
+        trimAnswerText(KEEP_TEXT);
       }
       save();
       Access.flush();                // the scores to the institute - nothing when codes are off
@@ -1959,9 +2051,12 @@ LANG_PICKERS.forEach(id =>
     b.addEventListener("click", () => {
       Speech.stopAll();
       if (Dictation.active()) Dictation.abort();
-      state.settings.lang = b.getAttribute("data-l");
-      save();
-      relocalize();
+      // Gujarati and Hindi load on first use (i18n.js loadLang) - from the cache, so offline too
+      loadLang(b.getAttribute("data-l")).then(got => {
+        state.settings.lang = got;
+        save();
+        relocalize();
+      });
     })));
 
 $("btnReset").addEventListener("click", () => {
@@ -2045,6 +2140,7 @@ $("btnChapBack").addEventListener("click", () => goTab("practice"));
 $("btnRepBack").addEventListener("click", () => Quiz.backToChapters());
 $("btnRepAgain").addEventListener("click", () => Quiz.again());
 $("btnRepDone").addEventListener("click", () => Quiz.backToChapters());
+$("btnRepShare").addEventListener("click", () => Quiz.shareReport());
 $("btnRepeat").addEventListener("click", () => {
   /* After the answer is marked, and in multiple choice (no mic to open after),
      only read the question again: the result, the four options and the Next
@@ -2230,11 +2326,6 @@ if (window.speechSynthesis && window.speechSynthesis.addEventListener) {
     setTimeout(() => { if (curScreen === "profile") paintSettings(); }, 0);
   });
 }
-setLang(state.settings.lang);
-applyI18n();
-paintLang();
-paintSettings();
-renderDash();
 
 /* No name yet: introduce the app first. Name known: show progress if they have
    practised, otherwise go straight to the practice tab (a course list is more
@@ -2245,17 +2336,38 @@ function firstScreen() {
   else show(allHistory().length ? "stats" : "practice");
 }
 
-if (!Access.allowed()) {
-  openAccess("");
-  Access.probe().then(open => { if (open && curScreen === "access") firstScreen(); });
-} else firstScreen();
+/* Every screen starts hidden, so nothing shows until the chosen language's
+   text is in (i18n.js loadLang - from the cache, a few milliseconds). */
+function boot(lang) {
+  state.settings.lang = lang;
+  setLang(lang);
+  applyI18n();
+  paintLang();
+  paintSettings();
+  renderDash();
 
-/* Not right at startup but slightly after, so the first screen paints first:
-   ask the institute whether this phone is still allowed, and send it the
-   results it has not had yet. A no-op while access codes are off. */
-setTimeout(() => {
-  Access.recheck().then(() => Access.flush()).catch(() => {});
-}, 2500);
+  if (!Access.allowed()) {
+    openAccess("");
+    Access.probe().then(open => { if (open && curScreen === "access") firstScreen(); });
+  } else firstScreen();
+
+  /* Not right at startup but slightly after, so the first screen paints first:
+     ask the institute whether this phone is still allowed, and send it the
+     results it has not had yet. A no-op while access codes are off. Then
+     load the student's own trade's book in the background, so Chapter Quiz
+     opens at once when they tap it. */
+  setTimeout(() => {
+    Access.recheck().then(() => { Access.flush(); paintAssignments(); }).catch(() => {});
+    // The student's trade, and any trade with a chapter given to them, so the
+    // names show in the app's language and the chapter opens at once
+    const want = new Set(Access.assignments().map(a => a.course));
+    const tc = trackCourse();
+    if (tc) want.add(tc.id);
+    want.forEach(cid => needContent(cid).then(paintAssignments, () => {}));
+  }, 2500);
+}
+
+loadLang(state.settings.lang).then(boot);
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

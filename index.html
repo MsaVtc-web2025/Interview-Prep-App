@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#eef2fa">
+<meta name="theme-color" content="#eef2fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1524" media="(prefers-color-scheme: dark)">
 <title>Interview Prep</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-192.png">
@@ -803,6 +804,13 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
   display:flex;align-items:center;justify-content:space-between;gap:10px;
   padding:7px 14px 9px;border-top:1px solid var(--line);font-size:12.5px;font-weight:650
 }
+/* Assigned chapters on the Practice tab - the chapter row, with a status */
+#assignBox{margin:0 0 18px}
+#assignBox h2.sec{margin:0 0 10px}
+.astate{flex:none;font-size:12px;font-weight:700;padding:4px 10px;border-radius:10px;background:#eceff4;color:#54627c}
+.astate.done{background:var(--goodtint);color:var(--good)}
+.astate.late{background:var(--lowtint);color:var(--low)}
+.anote{display:block;font-size:12.5px;color:var(--lab);margin-top:2px;font-style:italic}
 
 /* The verdict on the run screen */
 .qv{display:flex;gap:12px;align-items:center;padding:14px;border-radius:var(--rs)}
@@ -918,6 +926,74 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
 .rrow ul{margin:4px 0 0;padding-inline-start:18px;font-size:14px}
 .rbook{margin-top:10px}
 .rbook summary{cursor:pointer;font-size:12.5px;font-weight:650;color:var(--accent-d)}
+/* Report card actions */
+.repacts{display:flex;gap:10px}
+.repacts .act{flex:1}
+
+/* ---------- Dark - when the phone is set to it ----------
+   An OLED phone screen uses far less battery dark, and a student practising
+   at night is not dazzled. The colours are the same tokens redefined, then
+   every rule above that names a colour of its own. Text stays at 4.5:1 or
+   better against the dark cards. */
+@media (prefers-color-scheme: dark){
+  :root{
+    color-scheme: dark;
+    --bg:#0f1524; --card:rgba(26,34,54,.94); --cardsolid:#1a2236; --cardline:rgba(255,255,255,.06);
+    --ink:#e7ecf6; --muted:#9aa8c2; --lead:#a3b0c8; --lab:#a7b4cc; --faint:#95a2ba;
+    --chev:#56627e; --grp:#9aa8c2; --icon:#c3cde0;
+    --line:#28324a; --hair:rgba(255,255,255,.08);
+    --accent:#7b9dff; --accent-d:#a3bbff; --soft:#22305a;
+    --grad:linear-gradient(180deg,#4a76ee,#2f56d4);
+    --good:#5ad19b; --goodbar:#2fb57a; --goodtint:#163a2c;
+    --mid:#f1c164;  --midbar:#e5a12a; --midtint:#3b3018;
+    --low:#ff8a80;  --lowbar:#e0574a; --lowtint:#3d1d1b;
+    --rec:#ff6b5e;
+    --sh:0 4px 12px rgba(0,0,0,.35); --shc:0 8px 22px rgba(0,0,0,.3);
+    --shs:0 6px 18px rgba(0,0,0,.28); --shb:0 10px 22px rgba(20,40,120,.5);
+  }
+  :focus-visible{outline-color:#a3bbff}
+  body{background:linear-gradient(180deg,#0f1524 0%,#131b2e 55%,#0f1524 100%) no-repeat;background-attachment:fixed}
+  .bar{background:#0f1524} .bar.solid{background:#111a2b}
+  .ib{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.08)} .ib:active{background:#232d45}
+  .chip.t1,.chip.t8{background:#3a2a22} .chip.t2{background:#1f2c4a} .chip.t3{background:#262d3d}
+  .chip.t4{background:#3b3018} .chip.t5{background:#272b4d} .chip.t6{background:#163a2c} .chip.t7{background:#22305a}
+  #scSplash{background:linear-gradient(165deg,#111a2e 0%,#0f1524 42%,#121b30 100%)}
+  #scSplash::before,#scSplash::after{opacity:.25}
+  .langbig button{border-color:rgba(255,255,255,.14);background:rgba(255,255,255,.04)}
+  .langbig button.on{border-color:var(--accent);background:var(--soft)}
+  .li.blue{background:#22305a} .li.green{background:#163a2c;color:#5ad19b} .li.purple{background:#2c2550;color:#b3a3ff}
+  .li.gray{background:#262d3d;color:#b3bdd0} .li.amber{background:#3b3018;color:#f1c164} .li.red{background:#3d1d1b}
+  #scBrief .startbar{background:linear-gradient(to top,#0f1524 58%,rgba(15,21,36,0))}
+  .wel input,.wel select,textarea,.heard,details.model,.vpick select,.note{background:#141c2e;border-color:rgba(255,255,255,.12)}
+  details.model .en{background:#1a2236}
+  .statpanel .sc:first-child{background:linear-gradient(180deg,rgba(22,58,44,.7),rgba(22,58,44,.25))}
+  .statpanel .sc:last-child,.statpanel.two .sc:last-child{background:linear-gradient(180deg,rgba(34,48,90,.7),rgba(34,48,90,.25))}
+  .statpanel .sc:nth-child(2){border-color:rgba(255,255,255,.07)}
+  .tile{border-color:rgba(255,255,255,.06)}
+  .langseg{background:rgba(255,255,255,.04)}
+  .aichip{background:#262d3d;color:#c3cde0;border-color:rgba(255,255,255,.1)}
+  .aitog.on .aichip{background:#2c2550;color:#c9bcff;border-color:#3d3470}
+  .av-badge{background:#1a2236}
+  .av-frame{box-shadow:0 10px 26px rgba(0,0,0,.4),0 0 0 1px rgba(255,255,255,.08)}
+  .act.ghost{background:rgba(255,255,255,.06)} .act.danger:active{background:#4a2321}
+  .chipbtn{background:#1d2539;border-color:rgba(255,255,255,.07)} .chipbtn:active,.chipbtn.on{background:var(--soft)}
+  .hint.warn{color:#f1c164;background:#3b3018;border-color:transparent}
+  .box.tip{background:#3b3018} .box.tip b,.box.aidown b{color:#f1c164}
+  .box.gerr b,.box.safe b,.err{color:#ff8a80} .box.safe{border-color:#6b2b26}
+  .lhead:active{background:#222b42}
+  .sw{background:#3a455e} .sw.on{background:var(--accent)}
+  .seg{background:#141c2e} .seg button.on{background:#26304a}
+  .cb i{background:#263150} .cb.q2 i{background:#344577} .cb.q3 i{background:#4a63a8}
+  .cb.top i{background:var(--accent)} .cb.zero i{background:#1d2539}
+  .tabinner{background:rgba(26,34,54,.82);border-color:rgba(255,255,255,.08);box-shadow:0 10px 28px rgba(0,0,0,.4)}
+  .aibadge{background:#2c2550;color:#c9bcff} .aibadge.off{background:#262d3d;color:#b3bdd0}
+  .astate,.rbadge,.repcnt .skip{background:#262d3d;color:#b3bdd0} .repcnt .skip b{color:#b3bdd0}
+  .qmbadge{background:#163a2c}
+  .mcq button{background:#1a2236} .mcq button .k{background:#22305a}
+  .rrow{border-left-color:#3a455e}
+  .toast span{background:rgba(231,236,246,.95);color:#101a33}
+  .chgo:active{background:rgba(123,157,255,.08)}
+}
 </style>
 </head>
 <body>
@@ -1219,6 +1295,10 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
       <p class="lead" id="pracLead"></p>
     </div>
 
+    <!-- Chapters the instructor has given this student's batch (app.js
+         paintAssignments, from access.js) -->
+    <div id="assignBox" hidden></div>
+
     <div class="tiles" id="tiles"></div>
 
     <div class="foot">
@@ -1265,7 +1345,10 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
     <div id="repBody"></div>
     <div class="stack" style="margin-top:6px">
       <button class="act" id="btnRepAgain" data-i18n="quiz.again">Try this chapter again</button>
-      <button class="act ghost" id="btnRepDone" data-i18n="quiz.toChapters">Back to chapters</button>
+      <div class="repacts">
+        <button class="act ghost" id="btnRepShare" data-i18n="quiz.share">Share my result</button>
+        <button class="act ghost" id="btnRepDone" data-i18n="quiz.toChapters">Back to chapters</button>
+      </div>
     </div>
   </div>
 </div>
@@ -1623,6 +1706,7 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
 <script src="./i18n.js"></script>
 <script src="./i18n-content.js"></script>
 <script src="./courses.js"></script>
+<script src="./content-index.js"></script>
 <script src="./questions.js"></script>
 <script src="./bank-computer.js"></script>
 <script src="./bank-cnc.js"></script>
@@ -1631,10 +1715,6 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
 <script src="./bank-evehicle.js"></script>
 <script src="./bank-nursing.js"></script>
 <script src="./bank-welding.js"></script>
-<script src="./chapters-cnc.js"></script>
-<script src="./chapters-nursing.js"></script>
-<script src="./mcq-cnc.js"></script>
-<script src="./mcq-nursing.js"></script>
 <script src="./scoring.js"></script>
 <script src="./stats.js"></script>
 <script src="./access.js"></script>

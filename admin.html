@@ -85,6 +85,14 @@ tbody tr.click{cursor:pointer}
 .kv div span{display:block;font-size:12px;color:var(--muted)}
 .says{display:block;font-size:12px;color:var(--mid);font-weight:600}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:9px;z-index:40;font-size:14px}
+.sys{border-radius:var(--r);padding:10px 14px;margin-bottom:14px;font-size:13.5px;background:var(--card);border:1px solid var(--line)}
+.sys.warn{background:var(--midbg);border-color:transparent;color:var(--ink)}
+.sys.bad{background:var(--badbg);border-color:transparent}
+.sys b{font-weight:700}
+.arow{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}
+.arow:first-child{border-top:0}
+.arow .grow{flex:1;min-width:200px}
+.arow details{font-size:13px}
 [hidden]{display:none !important}
 @media (max-width:640px){
   .row2{grid-template-columns:1fr}
@@ -141,6 +149,8 @@ tbody tr.click{cursor:pointer}
 
   <!-- Students -->
   <section id="vMain" hidden>
+    <!-- What the Worker's daily and weekly jobs last did (system_status) -->
+    <div class="sys" id="sysStatus" hidden></div>
     <div class="tiles" id="tiles"></div>
 
     <!-- One code shared by many students (signup_codes) -->
@@ -172,8 +182,22 @@ tbody tr.click{cursor:pointer}
       <button id="btnRotate" disabled title="Choose a batch first">Change codes for this batch</button>
       <button id="btnDeleteBatch" class="danger" disabled title="Choose a batch first">Delete this batch</button>
       <div class="grow"></div>
+      <button id="btnReports">Reports</button>
       <button id="btnCsv">Download list (CSV)</button>
+      <button id="btnBackup" title="Every table, as one file to keep on the institute's drive">Download a backup</button>
       <button id="btnReload">Refresh</button>
+    </div>
+
+    <!-- Chapters given to the batch chosen above (public.assignments) -->
+    <div class="card" id="assignCard" style="margin-bottom:14px" hidden>
+      <div class="bar" style="align-items:center;margin:0">
+        <div class="grow">
+          <b>Chapters given to <span id="assignBatch"></span></b>
+          <div class="muted" style="font-size:13px">Students see these at the top of Practice, with the due date. Done means finished after it was given.</div>
+        </div>
+        <button class="pri" id="btnAssign">+ Assign a chapter</button>
+      </div>
+      <div id="assignList"></div>
     </div>
 
     <div class="tablewrap">
@@ -324,6 +348,41 @@ tbody tr.click{cursor:pointer}
   </form>
 </div>
 
+<!-- Assign a chapter to a batch -->
+<div class="dlgshade" id="assignDlg" hidden>
+  <form class="dlg" id="assignForm" role="dialog" aria-modal="true" aria-labelledby="assignT">
+    <h2 id="assignT">Assign a chapter</h2>
+    <p class="muted" style="margin:0" id="assignLead"></p>
+    <div class="row2">
+      <div><label for="gTrade">Trade</label><select id="gTrade"></select></div>
+      <div><label for="gDue">Due on (optional)</label><input id="gDue" type="date"></div>
+    </div>
+    <label for="gChapter">Chapter</label><select id="gChapter" required></select>
+    <label for="gNote">Note for the students (optional)</label><input id="gNote" maxlength="200" placeholder="e.g. Revise before Friday's practical">
+    <p class="msg err" id="assignMsg" hidden></p>
+    <div class="btns"><button type="button" id="assignCancel">Cancel</button><button class="pri" type="submit">Assign</button></div>
+  </form>
+</div>
+
+<!-- Reports: a month at a glance, and CSVs for funders and the institute -->
+<div class="dlgshade" id="repDlg" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="repT" style="width:min(900px,100%)">
+    <h2 id="repT">Reports</h2>
+    <div class="bar" style="align-items:end;margin:8px 0 0">
+      <div><label for="repMonth">Month</label><input id="repMonth" type="month"></div>
+      <div class="grow"></div>
+      <button id="repCsv">Month by student (CSV)</button>
+      <button id="repBatchCsv" title="Choose a batch in the filter first">Batch results (CSV)</button>
+    </div>
+    <p class="muted" style="font-size:13px;margin:6px 0 10px" id="repLead"></p>
+    <div class="tablewrap"><table><thead><tr>
+      <th>Batch</th><th class="num">Students</th><th class="num">Used the app</th><th class="num">Quizzes</th>
+      <th class="num">Quiz avg</th><th class="num">Interview answers</th><th class="num">Interview avg</th><th class="num">Improving</th>
+    </tr></thead><tbody id="repRows"></tbody></table></div>
+    <div class="btns"><button class="pri" id="repDone">Close</button></div>
+  </div>
+</div>
+
 <!-- Set up two-step sign-in (Supabase MFA, TOTP) -->
 <div class="dlgshade" id="mfaDlg" hidden>
   <form class="dlg" id="mfaForm" role="dialog" aria-modal="true" aria-labelledby="mfaT">
@@ -350,6 +409,10 @@ tbody tr.click{cursor:pointer}
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<!-- The app's own course registry and book index, so "Assign a chapter"
+     lists exactly the chapters (and parts) a phone shows -->
+<script src="./courses.js"></script>
+<script src="./content-index.js"></script>
 <script src="./admin.js"></script>
 </body>
 </html>

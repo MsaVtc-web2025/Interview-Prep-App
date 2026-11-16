@@ -23,6 +23,9 @@
 
 import { accessOn, requireStudent, studentRoute, withinDailyLimit, countAiCall, keepAwake } from "./students.js";
 import { groqChatModels, groqSttModels, groqMark, groqTranscribe } from "./groq.js";
+import { cfChatModels, cfSttModels, cfMark, cfTranscribe } from "./workers-ai.js";
+import { readAudioBody, base64Of } from "./audio.js";
+import { checkModels, weeklyBackup } from "./health.js";
 
 const CRITERIA = ["communication", "sentences", "thought", "speechGrammar", "accuracy", "coherence"];
 
@@ -142,6 +145,35 @@ const DAY_REST_MS = 30 * 60 * 1000;
 
 function rests(model) { return Date.now() < (resting[model] || 0); }
 
+/* Shared between instances. Cloudflare runs this Worker as many instances at
+   once, and each used to learn about a used-up quota for itself, by spending
+   a call on it. With a KV namespace bound as QUOTA (wrangler.toml), a model
+   one instance rests is rested by all of them within half a minute. Without
+   one, each instance keeps its own memory, as before. A rest is written only
+   when a quota runs out, so this stays far inside KV's free writes. */
+const KV_KEY = "resting";
+let kvReadAt = 0;
+
+async function loadResting(env) {
+  if (!env.QUOTA || Date.now() - kvReadAt < 30000) return;
+  kvReadAt = Date.now();
+  try {
+    const shared = (await env.QUOTA.get(KV_KEY, { type: "json", cacheTtl: 30 })) || {};
+    Object.keys(shared).forEach(m => { if (shared[m] > (resting[m] || 0)) resting[m] = shared[m]; });
+  } catch (e) {}
+}
+
+function saveResting(env) {
+  const now = Date.now(), live = {};
+  Object.keys(resting).forEach(m => { if (resting[m] > now) live[m] = resting[m]; });
+  return env.QUOTA.get(KV_KEY, { type: "json" })
+    .then(shared => {
+      Object.keys(shared || {}).forEach(m => { if (shared[m] > now && shared[m] > (live[m] || 0)) live[m] = shared[m]; });
+      return env.QUOTA.put(KV_KEY, JSON.stringify(live), { expirationTtl: 7200 });
+    })
+    .catch(() => {});
+}
+
 /* Which limit a 429 hit. Only the quota id and the delay are read from the
    body - never the body itself, which is not passed on or logged. */
 async function quotaFrom(res) {
@@ -161,9 +193,10 @@ async function quotaFrom(res) {
   return { limit: limit, id: id.slice(0, 80), retryS: Math.round(retryS) };
 }
 
-function rest(model, q) {
+function rest(model, q, env, ctx) {
   const ms = q.limit === "per_day" ? DAY_REST_MS : Math.max(q.retryS || 60, 10) * 1000;
   resting[model] = Date.now() + ms;
+  if (env && env.QUOTA && ctx) ctx.waitUntil(saveResting(env));
 }
 
 /* Every model of the chain resting: the reply the app gets, with no call made */
@@ -192,13 +225,14 @@ async function failure(res) {
 }
 
 /* ---- The marking stack -------------------------------------------------
-   Groq's models first (groq.js), then Gemini's. Every model gets one go -
-   Gemini a second one on a 503, which is its capacity rather than its quota -
-   and a used-up quota rests that model (above) so later requests skip it.
+   Groq's models first (groq.js), then Gemini's, then Workers AI's
+   (workers-ai.js) as the third pool. Every model gets one go - Gemini a
+   second one on a 503, which is its capacity rather than its quota - and a
+   used-up quota rests that model (above) so later requests skip it.
    Returns {out} with the marks, or {out: null, lastErr, busy} where busy
    means every model is resting. */
 
-function geminiModels(env) {
+export function geminiModels(env) {
   if (!env.GEMINI_API_KEY) return [];
   /* Lite first: measured 2026-09-28, the bigger model answered 503 on nearly
      every call while lite replied in ~2s. The bigger model is the backup. */
@@ -213,11 +247,13 @@ function logTry(info, r) {
     r.quota ? { limit: r.quota.limit, quota_id: r.quota.id, retry_s: r.quota.retryS } : {})));
 }
 
-async function markAnswer(env, body, budgetMs) {
+async function markAnswer(env, ctx, body, budgetMs) {
   const groq = groqChatModels(env).map(m => ({ via: "groq", m: m }));
   const gem = geminiModels(env).map(m => ({ via: "gemini", m: m }));
-  // Gemini reads and writes Gujarati better; English and Hindi go to Groq first
-  const stack = body.lang === "gu" ? gem.concat(groq) : groq.concat(gem);
+  const cf = cfChatModels(env).map(m => ({ via: "cf", m: m }));
+  // Gemini reads and writes Gujarati better; English and Hindi go to Groq
+  // first. Workers AI is the last pool for both.
+  const stack = (body.lang === "gu" ? gem.concat(groq) : groq.concat(gem)).concat(cf);
   const all = stack.map(x => x.m);
   const live = stack.filter(x => !rests(x.m));
   if (!live.length) return { out: null, busy: true, all: all, lastErr: "ai_busy" };
@@ -235,11 +271,13 @@ async function markAnswer(env, body, budgetMs) {
       const started = Date.now();
       const r = x.via === "groq"
         ? await groqMark(x.m, env.GROQ_API_KEY, prompt, Math.min(8000, remain))
-        : await callGemini(x.m, env.GEMINI_API_KEY, body, Math.min(5000, remain));
+        : x.via === "cf"
+          ? await cfMark(env, x.m, prompt, Math.min(12000, remain))
+          : await callGemini(x.m, env.GEMINI_API_KEY, body, Math.min(5000, remain));
       logTry({ via: x.via, model: x.m, attempt: attempt + 1, ms: Date.now() - started }, r);
       if (r.ok) return { out: r.data, all: all };
       lastErr = r.error;
-      if (r.quota) { rest(x.m, r.quota); break; }        // used up: on to the next model
+      if (r.quota) { rest(x.m, r.quota, env, ctx); break; }   // used up: on to the next model
       if (!r.retry) break;
       if (attempt + 1 < tries && left() > 3000) await new Promise(ok => setTimeout(ok, 500 + Math.floor(Math.random() * 300)));
     }
@@ -453,7 +491,7 @@ async function transcribe(model, key, body, capMs) {
         role: "user",
         parts: [
           { text: prompt },
-          { inlineData: { mimeType: body.mimeType || "audio/wav", data: body.audio } }
+          { inlineData: { mimeType: body.mimeType || "audio/wav", data: base64Of(body) } }
         ]
       }],
       generationConfig: { temperature: 0 }
@@ -535,7 +573,7 @@ async function answerFromAudio(model, key, b, capMs) {
         role: "user",
         parts: [
           { text: prompt },
-          { inlineData: { mimeType: b.mimeType || "audio/wav", data: b.audio } }
+          { inlineData: { mimeType: b.mimeType || "audio/wav", data: base64Of(b) } }
         ]
       }],
       generationConfig: {
@@ -581,7 +619,7 @@ export default {
     // Access codes and scores - students.js
     if (/\/(access|me|progress)$/.test(path)) return studentRoute(path, request, env, ctx, head, json);
 
-    if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY) return json({ error: "not_configured" }, 500, head);
+    if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.AI) return json({ error: "not_configured" }, 500, head);
 
     /* With Supabase set up, only a student with a valid access code gets AI
        marking or dictation - a shared link alone gets nothing from here. */
@@ -592,26 +630,16 @@ export default {
       student = who.student;
     }
 
-    /* Audio is orders of magnitude bigger than an answer, so the transcription
-       path is routed and size-checked before the text one. 8MB of base64 is
-       about four minutes of the 16kHz mono WAV dictation.js sends, comfortably
-       past its own MAX_SECONDS ceiling. */
+    await loadResting(env);
+
     const isAnswer = path.endsWith("/answer");          // audio in, transcript AND marks out
     const isAudio = isAnswer || path.endsWith("/transcribe");
 
-    let body;
-    try {
-      const raw = await request.text();
-      if (raw.length > (isAudio ? 8000000 : 12000)) return json({ error: "too_large" }, 413, head);
-      body = JSON.parse(raw);
-    } catch (e) {
-      return json({ error: "bad_json" }, 400, head);
-    }
-
     if (isAudio) {
-      if (!body || typeof body.audio !== "string" || !body.audio) {
-        return json({ error: "bad_body" }, 400, head);
-      }
+      /* A recording: multipart from current phones, base64 JSON from older
+         ones (audio.js). Size-checked before anything is read. */
+      const body = await readAudioBody(request);
+      if (body.error) return json({ error: body.error }, body.error === "too_large" ? 413 : 400, head);
       if (student && !(await withinDailyLimit(env, student))) return json({ error: "daily_limit" }, 429, head);
 
       /* One of the student's daily calls - counted only once a model has
@@ -628,8 +656,11 @@ export default {
       const lg = body.lang;
       const stt = groqSttModels(env);
       const gem = geminiModels(env);
-      const all = stt.concat(gem);
+      const cfStt = cfSttModels(env);
+      const all = stt.concat(gem, cfStt);
       if (!all.filter(m => !rests(m)).length) return aiBusy(all, head);
+      const log = (via, model, r) => logTry({ path: isAnswer ? "answer" : "transcribe", via: via, model: model,
+        lang: lg || "en", type: body.mimeType, bytes: body.bytes.length, ms: Date.now() - started }, r);
 
       // Romanised in spite of the prompt: fix the letters (Gemini lite, if it has quota)
       const fixLetters = async text => {
@@ -639,66 +670,81 @@ export default {
         return fixed;
       };
 
-      /* Groq: Whisper writes the recording down, then the marking stack
-         marks the words - the same marking a typed answer gets. */
-      const viaGroq = async () => {
-      for (const model of stt.filter(m => !rests(m))) {
-        const cap = Math.min(AUDIO_ATTEMPT_MS, left());
-        if (cap < 4000) break;
-        const r = await groqTranscribe(model, env.GROQ_API_KEY, body, cap);
-        logTry({ path: isAnswer ? "answer" : "transcribe", via: "groq", model: model, lang: lg || "en",
-                 bytes: body.audio.length, ms: Date.now() - started }, r);
-        if (r.quota) { rest(model, r.quota); continue; }
-        if (!r.ok) { if (r.retry) continue; break; }
+      /* A Whisper writes the recording down (Groq's, or Workers AI's), then
+         the marking stack marks the words - the same marking a typed answer
+         gets. Returns the response, or null to try the next step. */
+      const whisperThenMark = async (via, models, run) => {
+        for (const model of models.filter(m => !rests(m))) {
+          const cap = Math.min(AUDIO_ATTEMPT_MS, left());
+          if (cap < 4000) break;
+          const r = await run(model, cap);
+          log(via, model, r);
+          if (r.quota) { rest(model, r.quota, env, ctx); continue; }
+          if (!r.ok) { if (r.retry) continue; break; }
 
-        const text = await fixLetters(r.data.text);
-        if (!isAnswer || !text) return json({ text: text }, 200, head);
-        const mk = await markAnswer(env, Object.assign({}, body, { answer: text }), Math.min(22500, left()));
-        if (mk.out) return json(Object.assign({ text: text }, mk.out), 200, head);
-        // Written down but not marked: the words still reach the student, and
-        // the app learns the marking is busy (busy_for) instead of asking again
-        const out = { text: text, unmarked: true };
-        if (mk.busy) out.busy_for = busyFor(mk.all);
-        return json(out, 200, head);
-      }
-      return null;
+          const text = await fixLetters(r.data.text);
+          if (!isAnswer || !text) return json({ text: text }, 200, head);
+          const mk = await markAnswer(env, ctx, Object.assign({}, body, { answer: text }), Math.min(22500, left()));
+          if (mk.out) return json(Object.assign({ text: text }, mk.out), 200, head);
+          // Written down but not marked: the words still reach the student, and
+          // the app learns the marking is busy (busy_for) instead of asking again
+          const out = { text: text, unmarked: true };
+          if (mk.busy) out.busy_for = busyFor(mk.all);
+          return json(out, 200, head);
+        }
+        return null;
       };
+      const viaGroq = () => whisperThenMark("groq", stt, (m, cap) => groqTranscribe(m, env.GROQ_API_KEY, body, cap));
+      const viaCf = () => whisperThenMark("cf", cfStt, (m, cap) => cfTranscribe(env, m, body, cap));
 
       /* Gemini reads the recording itself (and marks it, on /answer). Its
-         free tier sheds load with 503, so the next model is tried too. */
-      let lastErr = "no_time";
+         free tier sheds load with 503, so the next model is tried too.
+         Gemini's documented formats do not include WebM: if it refuses one,
+         the phone is told to send the same answer again as WAV (needs_wav),
+         unless another step has written it down meanwhile. */
+      let lastErr = "no_time", needsWav = false;
       const viaGemini = async () => {
-      const run = (m, cap) => isAnswer
-        ? answerFromAudio(m, env.GEMINI_API_KEY, body, cap)
-        : transcribe(m, env.GEMINI_API_KEY, body, cap);
-      let r = null;
-      for (const model of gem.filter(m => !rests(m))) {
-        const cap = Math.min(AUDIO_ATTEMPT_MS, left());
-        if (cap < 4000) break;                  // not enough time left to be useful
-        r = await run(model, cap);
-        // No transcript is logged - only size, model, elapsed time, and which quota
-        logTry({ path: isAnswer ? "answer" : "transcribe", via: "gemini", model: model, lang: lg || "en",
-                 bytes: body.audio.length, ms: Date.now() - started }, r);
-        if (r.quota) { rest(model, r.quota); continue; }   // used up: the next model, once
-        if (r.ok || !r.retry) break;
-      }
-      if (r && r.ok && r.data) r.data.text = await fixLetters(r.data.text);
-      if (r && r.ok) return json(r.data, 200, head);
-      if (r) lastErr = r.error;
-      return null;
+        const run = (m, cap) => isAnswer
+          ? answerFromAudio(m, env.GEMINI_API_KEY, body, cap)
+          : transcribe(m, env.GEMINI_API_KEY, body, cap);
+        let r = null;
+        for (const model of gem.filter(m => !rests(m))) {
+          const cap = Math.min(AUDIO_ATTEMPT_MS, left());
+          if (cap < 4000) break;                  // not enough time left to be useful
+          r = await run(model, cap);
+          // No transcript is logged - only size, type, model, elapsed time, and which quota
+          log("gemini", model, r);
+          if (r.quota) { rest(model, r.quota, env, ctx); continue; }   // used up: the next model, once
+          if (!r.ok && r.error === "upstream_400" && body.mimeType !== "audio/wav") { needsWav = true; break; }
+          if (r.ok || !r.retry) break;
+        }
+        if (r && r.ok && r.data) r.data.text = await fixLetters(r.data.text);
+        if (r && r.ok) return json(r.data, 200, head);
+        if (r) lastErr = r.error;
+        return null;
       };
 
       /* Gujarati speech: Gemini first - it hears Gujarati far better than
          Whisper (tried live 2026-11-01). English and Hindi: Groq first. Each
-         is the other's backup. */
-      for (const step of lg === "gu" ? [viaGemini, viaGroq] : [viaGroq, viaGemini]) {
+         is the other's backup, and Workers AI is the last for both. */
+      const steps = (lg === "gu" ? [viaGemini, viaGroq] : [viaGroq, viaGemini]).concat([viaCf]);
+      for (const step of steps) {
         const res = await step();
         if (res) return counted(res);
       }
+      if (needsWav) return json({ error: "needs_wav" }, 415, head);
       if (all.every(rests)) return aiBusy(all, head);
       return json({ error: lastErr }, 502, head);
     }
 
+    let body;
+    try {
+      const raw = await request.text();
+      if (raw.length > 12000) return json({ error: "too_large" }, 413, head);
+      body = JSON.parse(raw);
+    } catch (e) {
+      return json({ error: "bad_json" }, 400, head);
+    }
     if (!body || typeof body.question !== "string" || typeof body.answer !== "string") {
       return json({ error: "bad_body" }, 400, head);
     }
@@ -717,7 +763,7 @@ export default {
       if (used >= cap) return json({ error: "rate_limited" }, 429, head);
     }
 
-    const mk = await markAnswer(env, body, 22500);   // stays under the client's 25s
+    const mk = await markAnswer(env, ctx, body, 22500);   // stays under the client's 25s
     if (!mk.out) {
       if (mk.busy || mk.all.every(rests)) return aiBusy(mk.all, head);
       return json({ error: mk.lastErr }, 502, head);
@@ -734,10 +780,23 @@ export default {
     return json(mk.out, 200, head);
   },
 
-  /* The cron in wrangler.toml ([triggers]). Today it has one job: keep the
-     free Supabase project awake. Nothing to do while access codes are off. */
+  /* The crons in wrangler.toml ([triggers]):
+       every day    keep the free Supabase project awake
+       Mondays      check every configured model still exists (health.js),
+                    and copy the week's data into Supabase Storage
+     Results go to the system_status table, which the admin page shows. */
   async scheduled(event, env, ctx) {
-    if (!accessOn(env)) return;
-    ctx.waitUntil(keepAwake(env));
+    if (event.cron === WEEKLY_CRON) {
+      ctx.waitUntil(checkModels(env, {
+        groq: groqChatModels(env).concat(groqSttModels(env)), gemini: geminiModels(env),
+        cf: cfChatModels(env), cfStt: cfSttModels(env)
+      }));
+      if (accessOn(env)) ctx.waitUntil(weeklyBackup(env));
+      return;
+    }
+    if (accessOn(env)) ctx.waitUntil(keepAwake(env));
   }
 };
+
+/* Must match the second cron in wrangler.toml */
+const WEEKLY_CRON = "0 4 * * 1";

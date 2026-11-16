@@ -264,3 +264,97 @@ from public.students s;
 
 revoke all on public.chapter_progress, public.interview_progress, public.student_overview from anon;
 grant select on public.chapter_progress, public.interview_progress, public.student_overview to authenticated;
+
+-- ---------------------------------------------------------------- assignments
+-- "Chapter 3 by Friday" for a batch (admin.html -> Assign a chapter). The
+-- Worker hands a student their batch's assignments with /me and /access, and
+-- the app lists them on the Practice tab. chapter_id is the id the app shows
+-- (a long chapter's part is c2-p1), so the instructor picks from the same list.
+
+create table if not exists public.assignments (
+  id            uuid primary key default gen_random_uuid(),
+  batch         text not null check (length(btrim(batch)) between 1 and 40),
+  course        text not null,
+  chapter_id    text not null,
+  chapter_no    text not null default '',
+  chapter_title text not null default '',
+  due_on        date,
+  note          text not null default '' check (length(note) <= 200),
+  created_at    timestamptz not null default now()
+);
+create index if not exists assignments_batch_idx on public.assignments (batch, due_on);
+
+alter table public.assignments enable row level security;
+revoke all on public.assignments from anon;
+grant select, insert, update, delete on public.assignments to authenticated;
+drop policy if exists admin_all on public.assignments;
+create policy admin_all on public.assignments for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+-- ---------------------------------------------------------------- system status
+-- What the Worker's crons last did (health.js): the daily keep-awake, the
+-- Monday model check and backup. The admin page shows a warning from these.
+-- Nothing about any student is kept here.
+
+create table if not exists public.system_status (
+  key        text primary key,
+  value      jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+alter table public.system_status enable row level security;
+revoke all on public.system_status from anon;
+grant select on public.system_status to authenticated;
+drop policy if exists admin_read on public.system_status;
+create policy admin_read on public.system_status for select to authenticated using (public.is_admin());
+
+-- ---------------------------------------------------------------- reports
+-- For the admin page's Reports (monthly summary, batch results). Months are
+-- counted in India time.
+
+create or replace view public.quiz_month with (security_invoker = true) as
+select student_id,
+       date_trunc('month', finished_at at time zone 'Asia/Kolkata')::date as month,
+       count(*)          as quizzes,
+       round(avg(pct))   as quiz_avg
+from public.quiz_attempts
+group by 1, 2;
+
+create or replace view public.interview_month with (security_invoker = true) as
+select student_id,
+       date_trunc('month', answered_at at time zone 'Asia/Kolkata')::date as month,
+       count(*)                  as answers,
+       round(avg(overall), 1)    as interview_avg
+from public.interview_answers
+group by 1, 2;
+
+-- Has the student improved? Their first five interview answers against their
+-- latest five. Only meaningful from ten answers up; the page says so.
+create or replace view public.interview_first_last with (security_invoker = true) as
+select student_id,
+       count(*)                                              as answers,
+       round(avg(overall) filter (where rn_first <= 5), 1)   as first5_avg,
+       round(avg(overall) filter (where rn_last <= 5), 1)    as last5_avg
+from (
+  select student_id, overall,
+         row_number() over (partition by student_id order by answered_at, id)           as rn_first,
+         row_number() over (partition by student_id order by answered_at desc, id desc) as rn_last
+  from public.interview_answers
+  where overall is not null
+) x
+group by student_id;
+
+revoke all on public.quiz_month, public.interview_month, public.interview_first_last from anon;
+grant select on public.quiz_month, public.interview_month, public.interview_first_last to authenticated;
+
+-- ---------------------------------------------------------------- backups
+-- A private bucket for the Worker's weekly CSV copy of every table (health.js),
+-- eight weeks kept. The Worker writes with the service key; an admin can list
+-- and download from the admin page; nobody else can see it.
+
+insert into storage.buckets (id, name, public)
+values ('backups', 'backups', false)
+on conflict (id) do nothing;
+
+drop policy if exists backups_admin_read on storage.objects;
+create policy backups_admin_read on storage.objects for select to authenticated
+  using (bucket_id = 'backups' and public.is_admin());

@@ -57,20 +57,34 @@ export function cleanDetails(b) {
 
 /* ---- Supabase (PostgREST) -------------------------------------------- */
 
-function sb(env, path, init) {
+/* Any Supabase API with the service key: "/rest/v1/..." for the tables,
+   "/storage/v1/..." for the backups bucket (health.js). */
+export function supa(env, path, init) {
   const key = env.SUPABASE_SERVICE_KEY;
   // A new-style secret key (sb_secret_...) goes in apikey only; a legacy
   // service_role key is a JWT and is sent in both, as Supabase's own client does
   const h = { apikey: key, "Content-Type": "application/json" };
   if (!/^sb_/.test(key)) h.Authorization = "Bearer " + key;
   init = init || {};
-  return fetch(env.SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/" + path,
+  return fetch(env.SUPABASE_URL.replace(/\/+$/, "") + path,
     Object.assign({}, init, { headers: Object.assign(h, init.headers || {}) }));
 }
 
-async function rows(res) {
+export function sb(env, path, init) { return supa(env, "/rest/v1/" + path, init); }
+
+export async function rows(res) {
   if (!res.ok) throw new Error("supabase_" + res.status);
   return res.json();
+}
+
+/* One row of system_status, which the admin page reads: when the crons last
+   ran and what they found. Never holds anything about a student. */
+export function setStatus(env, key, value) {
+  return sb(env, "system_status?on_conflict=key", {
+    method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify({ key: key, value: value, updated_at: new Date().toISOString() })
+  }).then(r => { if (!r.ok) console.log(JSON.stringify({ status: key, error: "supabase_" + r.status })); })
+    .catch(() => {});
 }
 
 /* ---- Tokens ----------------------------------------------------------
@@ -151,6 +165,22 @@ function publicStudent(st) {
   return { id: st.id, name: st.name, trade: st.trade, batch: st.batch };
 }
 
+/* The chapters the student's batch has been given (admin.html -> Assign a
+   chapter), newest due date last. Ones more than two weeks overdue drop off.
+   A failure here never stops the student getting in - they get none. */
+async function assignmentsFor(env, st) {
+  if (!st || !st.batch) return [];
+  try {
+    const since = new Date(Date.now() + 5.5 * 3600000 - 14 * 86400000).toISOString().slice(0, 10);
+    const list = await rows(await sb(env, "assignments?batch=eq." + encodeURIComponent(st.batch) +
+      "&or=(due_on.is.null,due_on.gte." + since + ")" +
+      "&select=id,course,chapter_id,chapter_no,chapter_title,due_on,note,created_at&order=due_on.asc.nullslast&limit=20"));
+    return Array.isArray(list) ? list : [];
+  } catch (e) {
+    return [];
+  }
+}
+
 /* The student behind this request's token, or why not. A 401 tells the app
    to ask for a code again; a 503 means Supabase could not be reached, and
    the app keeps working offline instead. */
@@ -192,7 +222,11 @@ export function countAiCall(env, st) {
    leave new sign-ins failing until someone pressed Restore in the dashboard. */
 export function keepAwake(env) {
   return sb(env, "students?select=id&limit=1")
-    .then(r => console.log(JSON.stringify({ cron: "keep-awake", status: r.status })))
+    .then(r => {
+      console.log(JSON.stringify({ cron: "keep-awake", status: r.status }));
+      // The admin page shows this, so a cron that stopped running is noticed
+      return setStatus(env, "keep_awake", { ok: r.ok, status: r.status });
+    })
     .catch(e => console.log(JSON.stringify({ cron: "keep-awake", error: String(e && e.message || e) })));
 }
 
@@ -377,7 +411,7 @@ export async function studentRoute(path, request, env, ctx, head, json) {
     later(touch(env, st, device, ua));
     const out = publicStudent(st);
     out.name = me.first + " " + me.last;
-    return json({ token: await makeToken(env, st, device), student: out }, 200, head);
+    return json({ token: await makeToken(env, st, device), student: out, assignments: await assignmentsFor(env, st) }, 200, head);
   }
 
   const who = await requireStudent(request, env);
@@ -385,7 +419,7 @@ export async function studentRoute(path, request, env, ctx, head, json) {
 
   if (path.endsWith("/me")) {
     later(touch(env, who.student, who.device, ua));
-    return json({ student: publicStudent(who.student) }, 200, head);
+    return json({ student: publicStudent(who.student), assignments: await assignmentsFor(env, who.student) }, 200, head);
   }
 
   // /progress

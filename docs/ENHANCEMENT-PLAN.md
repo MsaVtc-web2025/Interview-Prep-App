@@ -9,12 +9,28 @@ working with no internet, and spend engineering time only where it protects
 students' data, stops a class from being blocked, or lets the institute add
 content without a programmer.
 
-> **Status, 16 November 2026: Phase 0 is done in the working tree** (not yet
-> committed or deployed). To put it live: run `backend/supabase/schema.sql`
-> again in the SQL editor, turn on TOTP under Authentication → Sign In /
-> Providers, `wrangler deploy` from `backend/worker/`, and publish the site
-> (`sw.js` is at v71). Item 0.6 was checked: `ALLOWED_ORIGINS` is set on the
-> live Worker.
+> **Status, 16 November 2026.**
+>
+> - **Phase 0: done**, committed and pushed (`4dcaff0`). Still to do on the
+>   live services: re-run `schema.sql`, turn on TOTP, `wrangler deploy`.
+> - **Phase 1: done** in the working tree, all but 1.9. 1.1 build, checks and
+>   CI; 1.2 books and languages load when needed; 1.3 and 1.4 multipart upload,
+>   Opus for English and Hindi; 1.5 answer text kept for the newest 200; 1.6
+>   Workers AI as the third pool (tested end to end); 1.7 shared quota memory
+>   in KV, ready but needs a namespace made; 1.8 weekly model check, shown on
+>   the admin page (no email: Email Workers need a domain the institute does
+>   not have on Cloudflare).
+> - **Phase 2: the code is done** (2.1 importer and templates, 2.5 reports and
+>   CSVs, 2.6 assignments). 2.2 to 2.4 are trainers' content. 2.4 turned out
+>   already done: every interview question has its English and Hindi tip.
+> - **Phase 3: done** for 3.3 (AudioWorklet), 3.4 (dark mode), 3.5 (share the
+>   report card) and 3.6 (weekly copy). 3.6 uses Supabase Storage rather than
+>   R2, because Cloudflare asks for a payment method before R2 can be turned
+>   on; the admin page's "Download a backup" covers the off-site copy.
+> - **Not done, needs a decision or an account:** 1.9 Cloudflare Pages (moves
+>   the student link), 3.1 Play Store (one-time developer fee), 3.2 Azure voice
+>   (Microsoft nonprofit account; the voice decision so far is on-device only),
+>   3.7 modules (only worth doing with a larger feature).
 
 ---
 

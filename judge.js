@@ -259,27 +259,14 @@ const Judge = (function () {
      a transcript-only call, so a failure costs time rather than the answer. */
 
   function fromAudio(payload, question, mode, lang, needsEnglish) {
-    if (!active() || !payload || !payload.audio) return Promise.resolve(null);
+    if (!active() || !payload) return Promise.resolve(null);
 
-    const body = payload_(null, question, mode, lang, needsEnglish);
-    body.audio = payload.audio;
-    body.mimeType = payload.mimeType;
-    delete body.answer;                     // there is no text yet; that is the point
+    const meta = payload_(null, question, mode, lang, needsEnglish);
+    delete meta.answer;                     // there is no text yet; that is the point
 
-    let ctrl = null, timer = null;
-    try { ctrl = new AbortController(); } catch (e) { ctrl = null; }
-    const opts = {
-      method: "POST",
-      headers: workerHeaders(),
-      body: JSON.stringify(body)
-    };
-    if (ctrl) {
-      opts.signal = ctrl.signal;
-      timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, AUDIO_TIMEOUT_MS);
-    }
-
-    return fetch(audioUrl(), opts)
-      .then(res => { noteBusy(res); return workerSeen(res) && res.ok ? res.json() : null; })
+    // The recording goes up as a file, Opus or WAV (dictation.js send)
+    return Dictation.send(audioUrl(), meta, payload, AUDIO_TIMEOUT_MS)
+      .then(res => { if (!res) return null; noteBusy(res); return workerSeen(res) && res.ok ? res.json() : null; })
       .then(raw => {
         const text = raw && typeof raw.text === "string" ? raw.text.replace(/\s+/g, " ").trim() : "";
         /* Written down but not marked - the marking models are busy. The
@@ -293,8 +280,7 @@ const Judge = (function () {
         r.text = text;
         return r;
       })
-      .catch(() => null)
-      .then(r => { if (timer) clearTimeout(timer); return r; });
+      .catch(() => null);
   }
 
   /* ---------------- The main job ----------------

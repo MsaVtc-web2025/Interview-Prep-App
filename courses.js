@@ -121,6 +121,54 @@ function getMcq(courseId, chId, i) {
   return (ch && ch[i]) || null;
 }
 
+/* ---------------- A trade's book, loaded when it is needed ----------------
+
+   The books are most of the app's weight (CNC and Nursing with their
+   multiple-choice options are 2.1 MB of the 3.1 MB), and a student only ever
+   opens their own trade. So a book is not a <script> tag in index.html: it is
+   loaded the first time it is needed, and the phone parses one book instead
+   of all of them on every launch. sw.js still caches every book when the app
+   installs, so this works offline exactly as before.
+
+   CONTENT_INDEX (content-index.js, written by tools/build.js) lists each
+   trade's files and how many chapters it shows, so the trade tiles can say
+   "12 chapters" before the book is loaded. */
+
+const loading = Object.create(null);
+
+function loadScript(src) {
+  if (!loading[src]) {
+    loading[src] = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.onload = () => resolve();
+      s.onerror = () => { delete loading[src]; reject(new Error("load " + src)); };
+      document.head.appendChild(s);
+    });
+  }
+  return loading[src];
+}
+
+/* Resolves once this trade's book (and its multiple-choice options) is in.
+   A trade with no book resolves at once with nothing to load. */
+function needContent(courseId) {
+  const e = typeof CONTENT_INDEX !== "undefined" && CONTENT_INDEX[courseId];
+  if (!e || CHAPTERS[courseId]) return Promise.resolve();
+  return Promise.all(e.files.map(f => loadScript("./" + f))).then(() => {});
+}
+
+function hasBook(courseId) {
+  return !!CHAPTERS[courseId] || !!(typeof CONTENT_INDEX !== "undefined" && CONTENT_INDEX[courseId]);
+}
+
+/* How many chapters a trade shows - from the book once loaded, from the index before */
+function chapterCount(courseId) {
+  if (CHAPTERS[courseId]) return CHAPTERS[courseId].length;
+  const e = typeof CONTENT_INDEX !== "undefined" && CONTENT_INDEX[courseId];
+  return e ? e.chapters : 0;
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { COURSES, COURSE_BY_ID, registerCourse, getCourse, CHAPTERS, registerChapters, getChapters, MCQ, registerMcq, getMcq };
+  module.exports = { COURSES, COURSE_BY_ID, registerCourse, getCourse, CHAPTERS, registerChapters, getChapters, MCQ, registerMcq, getMcq,
+    splitChapter, needContent, chapterCount, hasBook };
 }

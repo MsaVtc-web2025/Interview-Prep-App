@@ -24,11 +24,22 @@
    and why app.js (beginListen) only records for a student who chose AI
    marking on the consent screen - everyone else is heard by the phone itself.
 
-   Audio is sent as 16 kHz mono WAV, built here from the raw samples rather than
-   taken from MediaRecorder. MediaRecorder on Android produces WebM/Opus, which
-   is not one of the audio formats the transcription model accepts; WAV is, and
-   building it ourselves means the format never depends on what a given phone
-   happens to support.
+   Two recordings of the one stream are kept while the student speaks:
+
+   - the raw samples, from an AudioWorklet (dictation-worklet.js), which tell
+     us whether anyone spoke at all and become a 16 kHz WAV file;
+   - an Opus recording from MediaRecorder, where the phone has one: a minute
+     of speech is about 200 KB instead of the WAV's 1.9 MB, which on a
+     student's mobile data is the difference that matters.
+
+   Opus goes up for English and Hindi (OPUS_LANGS), which Groq's Whisper hears
+   first and reads in any format. Gujarati goes to Gemini first, whose
+   documented formats do not include WebM, so it is sent as WAV. If the
+   Worker ever has only Gemini left for an Opus answer and Gemini refuses it,
+   it answers 415 needs_wav and the same answer is sent again as WAV - the
+   student loses a second, not the answer.
+
+   Sent as multipart form data, the file as it is, never base64.
 */
 "use strict";
 
@@ -43,6 +54,11 @@ const Dictation = (function () {
   const SAMPLE_RATE = 16000;      // what the transcription model wants
   const MAX_SECONDS = 180;        // a hard ceiling, so nothing can record forever
   const TIMEOUT_MS = 40000;       // upload + transcription; longer than judging
+
+  /* Languages whose answer goes up as Opus - see the note above. Add "gu"
+     once Gemini is confirmed to read WebM; nothing else needs changing. */
+  const OPUS_LANGS = ["en", "hi"];
+  const OPUS_TYPE = "audio/webm;codecs=opus";
 
   /* Asked to transcribe near-silence, the model does not return nothing - it
      invents. Four seconds of a quiet room came back as "I am from", which would
@@ -59,7 +75,8 @@ const Dictation = (function () {
 
   let stream = null;              // the one open microphone
   let ctx = null;
-  let source = null, processor = null, analyser = null;
+  let source = null, capture = null, analyser = null, mute = null;
+  let recorder = null, opusParts = [], recorderDone = null;
   let chunks = [];                // captured audio, at the context's own rate
   let captured = 0;               // samples kept, for the length ceiling
   let recording = false;
@@ -82,7 +99,69 @@ const Dictation = (function () {
   function active() { return recording || opening !== 0; }
   function seconds() { return recording ? Math.round((Date.now() - startedAt) / 1000) : 0; }
 
+  function opusSupported() {
+    try { return !!(window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(OPUS_TYPE)); }
+    catch (e) { return false; }
+  }
+
   /* ---------------- capture ---------------- */
+
+  /* One block of samples, from the worklet or the ScriptProcessor fallback */
+  function takeBlock(block, blockPeak) {
+    if (!recording || !ctx) return;
+    if (captured / ctx.sampleRate >= MAX_SECONDS) return;      // ceiling reached, ignore the rest
+    if (blockPeak > peak) peak = blockPeak;
+    if (blockPeak > VOICE_FLOOR) voicedMs += (block.length / ctx.sampleRate) * 1000;
+    chunks.push(block);
+    captured += block.length;
+  }
+
+  /* The worklet where the browser has one (all current Android Chrome); the
+     old ScriptProcessor where it does not. Either way the node is wired to a
+     silent gain into the speakers, which is what keeps it running without
+     playing the student back to themselves. */
+  function startCapture() {
+    mute = ctx.createGain();
+    mute.gain.value = 0;
+    mute.connect(ctx.destination);
+
+    const viaWorklet = ctx.audioWorklet && window.AudioWorkletNode
+      ? ctx.audioWorklet.addModule("./dictation-worklet.js").then(() => {
+          capture = new AudioWorkletNode(ctx, "dictation-capture");
+          capture.port.onmessage = ev => takeBlock(ev.data.samples, ev.data.peak);
+          return true;
+        })
+      : Promise.reject(new Error("no worklet"));
+
+    return viaWorklet.catch(() => {
+      capture = ctx.createScriptProcessor(4096, 1, 1);
+      capture.onaudioprocess = ev => {
+        const inBuf = ev.inputBuffer.getChannelData(0);
+        let p = 0;
+        for (let i = 0; i < inBuf.length; i++) { const a = inBuf[i] < 0 ? -inBuf[i] : inBuf[i]; if (a > p) p = a; }
+        takeBlock(new Float32Array(inBuf), p);                 // copy: the buffer is reused
+      };
+      return true;
+    }).then(() => {
+      source.connect(capture);
+      capture.connect(mute);
+    });
+  }
+
+  function startOpus() {
+    opusParts = [];
+    recorderDone = null;
+    if (!opusSupported()) return;
+    try {
+      recorder = new MediaRecorder(stream, { mimeType: OPUS_TYPE, audioBitsPerSecond: 24000 });
+      recorderDone = new Promise(resolve => { recorder.onstop = () => resolve(); });
+      recorder.ondataavailable = ev => { if (ev.data && ev.data.size) opusParts.push(ev.data); };
+      recorder.start();
+    } catch (e) {
+      recorder = null;
+      recorderDone = null;
+    }
+  }
 
   /* Open the microphone and keep it open. Resolves true once audio is really
      flowing - the caller uses that to tell the student to start speaking, so it
@@ -110,7 +189,6 @@ const Dictation = (function () {
         try { s.getTracks().forEach(t => t.stop()); } catch (e) {}
         return false;
       }
-      opening = 0;
       stream = s;
       const AC = window.AudioContext || window.webkitAudioContext;
       ctx = new AC();
@@ -126,41 +204,16 @@ const Dictation = (function () {
       analyser.fftSize = 512;
       source.connect(analyser);
 
-      /* ScriptProcessor is deprecated in favour of AudioWorklet, but it needs no
-         second file and works on every Android Chrome this app runs on. The work
-         per block is a copy, so keeping it on the main thread is not a problem. */
-      processor = ctx.createScriptProcessor(4096, 1, 1);
-      processor.onaudioprocess = ev => {
-        if (!recording) return;
-        const inBuf = ev.inputBuffer.getChannelData(0);
-        if (captured / ctx.sampleRate >= MAX_SECONDS) return;   // ceiling reached, ignore the rest
-
-        let blockPeak = 0;
-        for (let i = 0; i < inBuf.length; i++) {
-          const a = inBuf[i] < 0 ? -inBuf[i] : inBuf[i];
-          if (a > blockPeak) blockPeak = a;
-        }
-        if (blockPeak > peak) peak = blockPeak;
-        if (blockPeak > VOICE_FLOOR) voicedMs += (inBuf.length / ctx.sampleRate) * 1000;
-
-        chunks.push(new Float32Array(inBuf));                   // copy: the buffer is reused
-        captured += inBuf.length;
-      };
-      source.connect(processor);
-      /* A ScriptProcessor only fires while it is connected to the destination.
-         A zero gain node keeps it running without playing the student back to
-         themselves through the speaker. */
-      const mute = ctx.createGain();
-      mute.gain.value = 0;
-      processor.connect(mute);
-      mute.connect(ctx.destination);
-
-      recording = true;
-      startedAt = Date.now();
-      startLevelMeter();
-
-      if (handlers.onLive) handlers.onLive();
-      return true;
+      return startCapture().then(() => {
+        if (opening !== me) { teardown(); return false; }   // aborted while the worklet loaded
+        opening = 0;
+        startOpus();
+        recording = true;
+        startedAt = Date.now();
+        startLevelMeter();
+        if (handlers.onLive) handlers.onLive();
+        return true;
+      });
     }).catch(err => {
       if (opening !== me) return false;     // aborted meanwhile: nothing to report
       opening = 0;
@@ -183,12 +236,12 @@ const Dictation = (function () {
     levelTimer = setInterval(() => {
       if (!recording || !analyser) return;
       analyser.getByteTimeDomainData(buf);
-      let peak = 0;
+      let p = 0;
       for (let i = 0; i < buf.length; i++) {
         const d = Math.abs(buf[i] - 128);
-        if (d > peak) peak = d;
+        if (d > p) p = d;
       }
-      if (handlers.onLevel) handlers.onLevel(Math.min(1, peak / 64));
+      if (handlers.onLevel) handlers.onLevel(Math.min(1, p / 64));
       if (handlers.onTick) handlers.onTick(seconds());
     }, 100);
   }
@@ -201,12 +254,21 @@ const Dictation = (function () {
     recording = false;
     opening = 0;
     stopLevelMeter();
-    try { if (processor) { processor.onaudioprocess = null; processor.disconnect(); } } catch (e) {}
+    try { if (recorder && recorder.state !== "inactive") recorder.stop(); } catch (e) {}
+    recorder = null;
+    try {
+      if (capture) {
+        if (capture.port) capture.port.onmessage = null;
+        if ("onaudioprocess" in capture) capture.onaudioprocess = null;
+        capture.disconnect();
+      }
+    } catch (e) {}
     try { if (source) source.disconnect(); } catch (e) {}
     try { if (analyser) analyser.disconnect(); } catch (e) {}
+    try { if (mute) mute.disconnect(); } catch (e) {}
     try { if (stream) stream.getTracks().forEach(t => t.stop()); } catch (e) {}
     try { if (ctx && ctx.close) ctx.close(); } catch (e) {}
-    processor = source = analyser = stream = ctx = null;
+    capture = source = analyser = mute = stream = ctx = null;
   }
 
   /* Throw the answer away and release the mic. Nothing is uploaded. */
@@ -215,6 +277,7 @@ const Dictation = (function () {
     captured = 0;
     peak = 0;
     voicedMs = 0;
+    opusParts = [];
     teardown();
   }
 
@@ -276,81 +339,111 @@ const Dictation = (function () {
     return buf;
   }
 
-  function toBase64(buf) {
-    const b = new Uint8Array(buf);
-    let s = "";
-    // In blocks: one apply() over a megabyte of samples blows the argument limit.
-    for (let i = 0; i < b.length; i += 0x8000) {
-      s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
-    }
-    return btoa(s);
-  }
+  /* ---------------- stop ---------------- */
 
-  /* ---------------- stop and transcribe ---------------- */
-
-  /* Stop recording, release the mic, and resolve with the audio ready to send -
-     {audio, mimeType} - or null if nothing was actually said.
+  /* Stop recording, release the mic, and resolve with the answer ready to
+     send - {wav, opus} as Blobs, opus null where the phone has no recorder -
+     or null if nothing was actually said.
 
      It does not send anything itself. What the recording is for depends on
-     whether the student has AI marking on: with it on, one call both transcribes
-     and marks, which is a whole round trip less for them to sit through. The
-     caller knows which, this does not. */
+     whether the student has AI marking on: with it on, one call both
+     transcribes and marks (judge.js fromAudio), which is a whole round trip
+     less for them to sit through. The caller knows which, this does not. */
   function stop() {
     if (!recording) return Promise.resolve(null);
 
     const rate = ctx ? ctx.sampleRate : SAMPLE_RATE;
-    const audio = flatten(chunks, captured);
-    const spoke = hasSpeech(peak, voicedMs);
-    chunks = [];
-    teardown();
+    const flushed = capture && capture.port
+      ? new Promise(resolve => {            // the worklet's last part-block
+          const port = capture.port;
+          const done = () => resolve();
+          port.onmessage = ev => { takeBlock(ev.data.samples, ev.data.peak); done(); };
+          try { port.postMessage("flush"); } catch (e) { done(); }
+          setTimeout(done, 150);
+        })
+      : Promise.resolve();
+    const opusDone = recorder && recorderDone
+      ? (() => { try { recorder.stop(); } catch (e) {} return Promise.race([recorderDone, new Promise(r => setTimeout(r, 1500))]); })()
+      : Promise.resolve();
 
-    // Nothing was said: report that honestly rather than paying to be told a
-    // story about it. The app shows its "no answer" result, same as ever.
-    if (!audio.length || !spoke) return Promise.resolve(null);
+    return Promise.all([flushed, opusDone]).then(() => {
+      recording = false;
+      const audio = flatten(chunks, captured);
+      const spoke = hasSpeech(peak, voicedMs);
+      const opus = opusParts.length ? new Blob(opusParts, { type: "audio/webm" }) : null;
+      chunks = [];
+      opusParts = [];
+      teardown();
 
-    const wav = toWav(downsample(audio, rate, SAMPLE_RATE), SAMPLE_RATE);
-    return Promise.resolve({ audio: toBase64(wav), mimeType: "audio/wav" });
+      // Nothing was said: report that honestly rather than paying to be told a
+      // story about it. The app shows its "no answer" result, same as ever.
+      if (!audio.length || !spoke) return null;
+
+      const wav = new Blob([toWav(downsample(audio, rate, SAMPLE_RATE), SAMPLE_RATE)], { type: "audio/wav" });
+      return { wav: wav, opus: opus && opus.size > 1000 ? opus : null };
+    });
+  }
+
+  /* ---------------- sending ---------------- */
+
+  /* The worker headers without Content-Type: FormData sets its own, with the
+     boundary, and a JSON one would break it */
+  function uploadHeaders() {
+    const h = Object.assign({}, workerHeaders());
+    delete h["Content-Type"];
+    return h;
+  }
+
+  /* Post a recorded answer to url with meta (the question, the language...).
+     Resolves the Response, or null on no connection or the time running out.
+     Never rejects. Sends Opus where it can (see the note at the top); a 415
+     needs_wav sends the same answer again as WAV. */
+  function send(url, meta, payload, timeoutMs) {
+    const lang = (meta && meta.lang) || "en";
+    const useOpus = !!(payload && payload.opus) && OPUS_LANGS.indexOf(lang) >= 0;
+
+    const post = blob => {
+      const form = new FormData();
+      form.append("meta", JSON.stringify(Object.assign({}, meta, { mimeType: blob.type })));
+      form.append("audio", blob, blob.type === "audio/wav" ? "answer.wav" : "answer.webm");
+      let ctrl = null, timer = null;
+      try { ctrl = new AbortController(); } catch (e) { ctrl = null; }
+      const opts = { method: "POST", headers: uploadHeaders(), body: form };
+      if (ctrl) {
+        opts.signal = ctrl.signal;
+        timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, timeoutMs || TIMEOUT_MS);
+      }
+      return fetch(url, opts)
+        .catch(() => null)
+        .then(res => { if (timer) clearTimeout(timer); return res; });
+    };
+
+    if (!payload || !payload.wav) return Promise.resolve(null);
+    if (!useOpus) return post(payload.wav);
+    return post(payload.opus).then(res => res && res.status === 415 ? post(payload.wav) : res);
   }
 
   /* Transcript only - used when AI marking is off, so there is nothing to mark
      with. Never rejects: on any failure it resolves with "" and the caller
      falls back to whatever it already had. */
   function transcribe(payload, lang) {
-    if (!payload || !payload.audio) return Promise.resolve("");
-    const body = {
-      audio: payload.audio,
-      mimeType: payload.mimeType,
-      lang: lang || "en"
-    };
-
-    let ctrl = null, timer = null;
-    try { ctrl = new AbortController(); } catch (e) { ctrl = null; }
-    const opts = {
-      method: "POST",
-      headers: workerHeaders(),
-      body: JSON.stringify(body)
-    };
-    if (ctrl) {
-      opts.signal = ctrl.signal;
-      timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, TIMEOUT_MS);
-    }
-
-    return fetch(DICTATION_URL, opts)
-      .then(res => { Judge.noteBusy(res); return workerSeen(res) && res.ok ? res.json() : null; })
-      .then(r => {
-        const txt = r && typeof r.text === "string" ? r.text.replace(/\s+/g, " ").trim() : "";
-        return txt;
+    if (!payload) return Promise.resolve("");
+    return send(DICTATION_URL, { lang: lang || "en" }, payload, TIMEOUT_MS)
+      .then(res => {
+        if (!res) return null;
+        Judge.noteBusy(res);
+        return workerSeen(res) && res.ok ? res.json() : null;
       })
-      .catch(() => "")
-      .then(txt => { if (timer) clearTimeout(timer); return txt; });
+      .then(r => r && typeof r.text === "string" ? r.text.replace(/\s+/g, " ").trim() : "")
+      .catch(() => "");
   }
 
   return {
-    enabled, supported, active, start, stop, transcribe, abort, seconds,
-    MAX_SECONDS, DICTATION_URL,
+    enabled, supported, active, start, stop, transcribe, send, abort, seconds,
+    MAX_SECONDS, DICTATION_URL, OPUS_LANGS,
     // exposed for tests - a malformed WAV header is rejected by the model with
     // nothing on screen to say why, so it is worth checking byte by byte
-    _wav: { toWav, downsample, toBase64, flatten, hasSpeech, VOICE_FLOOR, MIN_VOICED_MS }
+    _wav: { toWav, downsample, flatten, hasSpeech, VOICE_FLOOR, MIN_VOICED_MS }
   };
 })();
 

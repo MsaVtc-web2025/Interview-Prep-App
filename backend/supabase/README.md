@@ -146,6 +146,9 @@ From this moment AI marking needs a code, so do step 5 right after.
 | See results | Click a student: chapter by chapter (attempts, best, last, average), interview practice, latest attempts, phones used |
 | Take it to Excel / Sheets | **Download list (CSV)**, or **Download this student's results** |
 | Remove a finished batch (the retention rule in `docs/DATA-RETENTION.md`) | Choose the batch → **Delete this batch**. Download the CSV first if the numbers are still needed. |
+| Give a batch a chapter to do | Choose the batch → **+ Assign a chapter**: trade, chapter (the same list a phone shows, parts included), due date, a note. Phones show it within the hour; the card shows who has done it and who has not. |
+| A month at a glance, for the institute or a funder | **Reports**: by batch, who used the app, quizzes, averages, and who is improving (latest five interview answers against the first five). **Month by student (CSV)**; with a batch chosen, **Batch results (CSV)**. |
+| Keep a copy off Supabase | **Download a backup**, once a term: every table in one file. It holds names, mobile numbers and codes - keep it on the institute's drive only. |
 
 **Many phones on one code** (see *Phones used*) usually means the code was
 shared — change it.
@@ -162,8 +165,13 @@ for the next code.
   no longer pauses it. If it ever does pause, open the Supabase dashboard and
   press *Restore*; nothing is lost. While it is paused, phones already signed
   in keep working offline and send their results later.
-* **No automatic backups on the free plan.** Download the list and each
-  batch's results as CSV at the end of every term.
+* **No automatic backups on the free plan.** The Worker copies every table as
+  CSV into the private `backups` bucket every Monday and keeps eight weeks
+  (Storage → backups in the dashboard; one folder per date). That undoes a
+  mistake such as deleting the wrong batch: open the CSV, and in the SQL
+  editor or Table Editor import the rows back. It is inside Supabase, so it
+  does not protect against losing the project: that is what **Download a
+  backup** on the admin page is for, once a term.
 
 ## Charts and insights (optional)
 

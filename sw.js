@@ -1,7 +1,10 @@
 /* Service worker — caches everything so the app works with no internet.
-   NOTE: bump CACHE whenever any file below changes, otherwise installed
-   phones keep running the old version. */
-const CACHE = "interview-practice-v71";
+
+   CACHE and ASSETS are written by tools/build.js: ASSETS is every file the
+   app loads, and CACHE is a hash of their contents, so any change anywhere
+   gives a new version and installed phones pick it up. After changing any
+   file, run `node tools/build.js` (CI fails if you forget). */
+const CACHE = "interview-practice-3f684d8516";
 
 const ASSETS = [
   "./",
@@ -9,6 +12,7 @@ const ASSETS = [
   "./i18n.js",
   "./i18n-content.js",
   "./courses.js",
+  "./content-index.js",
   "./questions.js",
   "./bank-computer.js",
   "./bank-cnc.js",
@@ -17,11 +21,6 @@ const ASSETS = [
   "./bank-evehicle.js",
   "./bank-nursing.js",
   "./bank-welding.js",
-  "./chapters-cnc.js",
-  "./chapters-nursing.js",
-  "./mcq-cnc.js",
-  "./mcq-nursing.js",
-  "./quiz.js",
   "./scoring.js",
   "./stats.js",
   "./access.js",
@@ -29,11 +28,19 @@ const ASSETS = [
   "./speech.js",
   "./dictation.js",
   "./avatar.js",
+  "./quiz.js",
   "./app.js",
+  "./i18n-gu.js",
+  "./i18n-hi.js",
+  "./dictation-worklet.js",
+  "./chapters-cnc.js",
+  "./mcq-cnc.js",
+  "./chapters-nursing.js",
+  "./mcq-nursing.js",
   "./manifest.webmanifest",
-  "./interviewer.jpg",
-  "./logo.png",
   "./icon-192.png",
+  "./logo.png",
+  "./interviewer.jpg",
   "./icon-512.png",
   "./icon-512-maskable.png"
 ];

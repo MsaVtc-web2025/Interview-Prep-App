@@ -1,0 +1,22 @@
+# Runs on every push and pull request. Free for a public repository
+# (2,000 minutes a month for a private one; this takes about a minute).
+# No packages are installed: the checks are plain Node scripts in tools/.
+name: Check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # content-index.js and sw.js must match the files (run `node tools/build.js`)
+      - run: node tools/build.js --check
+      # interface text, question banks, books, offline marking, the quiz checker
+      - run: node tools/test.js

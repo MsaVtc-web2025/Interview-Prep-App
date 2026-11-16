@@ -18,6 +18,8 @@
  * (comma-separated) - Groq retires models, check console.groq.com/docs/models.
  */
 
+import { fileNameFor } from "./audio.js";
+
 const BASE = "https://api.groq.com/openai/v1";
 
 /* Production models, best first. gpt-oss reasons before it answers; it is
@@ -32,7 +34,7 @@ export const groqSttModels = env => env.GROQ_API_KEY ? list(env.GROQ_STT_MODELS,
 const CRITERIA = ["communication", "sentences", "thought", "speechGrammar", "accuracy", "coherence"];
 const CLASSES = ["answered", "partial", "off_topic", "dont_know", "word_list"];
 
-const JSON_SHAPE = [
+export const JSON_SHAPE = [
   "Reply with ONLY one JSON object - no other text - in exactly this shape:",
   '{"classification": "answered" | "partial" | "off_topic" | "dont_know" | "word_list",',
   ' "scores": {"communication": n, "sentences": n, "thought": n, "speechGrammar": n, "accuracy": n, "coherence": n},',
@@ -88,6 +90,15 @@ function timer(capMs) {
   return { signal: ctrl ? ctrl.signal : undefined, done: () => { if (t) clearTimeout(t); } };
 }
 
+/* For the weekly model check (health.js): the ids Groq serves today. Listing
+   costs no quota. */
+export async function groqModelIds(key) {
+  const res = await fetch(BASE + "/models", { headers: { Authorization: "Bearer " + key } });
+  if (!res.ok) throw new Error("groq_models_" + res.status);
+  const j = await res.json();
+  return ((j && j.data) || []).map(m => m.id);
+}
+
 /* Mark one answer. prompt: the same marking prompt Gemini gets. */
 export async function groqMark(model, key, prompt, capMs) {
   const tm = timer(capMs);
@@ -127,22 +138,21 @@ export async function groqMark(model, key, prompt, capMs) {
 
 /* A hint in the student's script: Whisper follows the prompt's script, so
    Gujarati comes back in Gujarati letters with English words in English. */
-const STT_HINT = {
+export const STT_HINT = {
   gu: "નમસ્તે. મારું નામ રવિ છે. હું CNC machine પર કામ કરું છું. Patient ની Safety માટે PPE પહેરવું જરૂરી છે.",
   hi: "नमस्ते। मेरा नाम रवि है। मैं CNC machine पर काम करता हूँ। Patient की Safety के लिए PPE पहनना ज़रूरी है।",
   en: "My name is Ravi. I work on a CNC machine. Safety and PPE are important."
 };
 
-/* Write a recording down. b: {audio (base64), mimeType, lang} */
+/* Write a recording down. b: {bytes, mimeType, lang} from audio.js - the
+   bytes go into the form as they arrived, never through base64. Whisper
+   reads WAV, WebM/Opus and the rest; the file name tells it which. */
 export async function groqTranscribe(model, key, b, capMs) {
   const tm = timer(capMs);
   try {
-    const bin = atob(b.audio);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const lang = STT_HINT[b.lang] ? b.lang : "en";
     const form = new FormData();
-    form.append("file", new Blob([bytes], { type: b.mimeType || "audio/wav" }), "answer.wav");
+    form.append("file", new Blob([b.bytes], { type: b.mimeType || "audio/wav" }), fileNameFor(b.mimeType));
     form.append("model", model);
     form.append("language", lang);
     form.append("prompt", STT_HINT[lang]);
