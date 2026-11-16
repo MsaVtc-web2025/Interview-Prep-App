@@ -8,10 +8,12 @@ Telling that apart needs something that reads meaning.
 
 This Worker is the piece that lets the app do that **without putting an API key
 on the student's phone**. The phone POSTs an answer here; the Worker adds the
-key, calls Gemini, and returns a small fixed-shape JSON object.
+key, asks a model (Groq first, Gemini behind), and returns a small
+fixed-shape JSON object.
 
-**The feature is off until you do all three steps below.** With `JUDGE_URL` empty
-in `judge.js`, the app never shows the setting and behaves exactly as before.
+The live Worker is `https://interview-judge.msa-vtc.workers.dev`, set in
+`judge.js` (`JUDGE_URL`), `dictation.js` (`DICTATION_URL`) and `access.js`
+(`ACCESS_URL`). Empty any of those and that part of the app switches off.
 
 ---
 
@@ -24,12 +26,16 @@ in `judge.js`, the app never shows the setting and behaves exactly as before.
 | The model answer and key points from the question bank | Anything from their progress history |
 | A language code (`en` / `gu` / `hi`) | The audio — never recorded anywhere |
 
-`judge.js` builds that payload in `payload()`. Nothing identifying is in it, and
-this Worker has no concept of who a student is.
+`judge.js` builds that payload in `payload_()`. Nothing identifying is in it:
+the access token says which student may use the Worker, but no name or number
+travels with the answer, and none reaches the model.
 
-**This is the one place answer text leaves the phone.** It only happens when the
-student has read the explanation in Settings and pressed *Turn on AI evaluation*,
-which is off by default and separate from the progress-backup consent.
+**This is the one place answer text, or a recording of it, leaves the phone.**
+It happens only for a student who chose *Continue with AI marking* on the
+consent screen the app shows before anything else (`docs/DATA-RETENTION.md`),
+and who can change that under Profile → AI evaluation. A student who chose
+*this phone only* is heard by the phone's own speech recognition and marked
+on the phone; nothing comes here.
 
 ---
 
@@ -43,9 +49,11 @@ comfortably covers a classroom given the client caches repeat answers.
 > free tier stops applying to it and every call bills from the first token. If
 > you need billing for something else, use a separate project for this key.
 
-Model ids change. `gemini-flash-latest` is the default here; check the current
-list at [ai.google.dev/gemini-api/docs/models](https://ai.google.dev/gemini-api/docs/models)
-and set `GEMINI_MODEL` if you want to pin a specific version.
+Model ids change. The code asks `gemini-3.1-flash-lite` first and
+`gemini-3.6-flash` as the backup (`geminiModels()` in `interview-judge.js`);
+check the current list at
+[ai.google.dev/gemini-api/docs/models](https://ai.google.dev/gemini-api/docs/models)
+and set the `GEMINI_MODEL` secret to change the backup without touching code.
 
 ## Groq first, Gemini behind
 
@@ -93,14 +101,28 @@ change them without touching code, set `GROQ_MODELS` and `GROQ_STT_MODELS`
 | Path | Body | Returns |
 |---|---|---|
 | `/` | the question and the student's answer, as text | the six scores and advice |
-| `/transcribe` | a recording of the student answering | `{text}` |
-| `/access` | a student's access code | a token for that phone (`students.js`) |
+| `/answer` | a recording of the student answering, with the question | the transcript and the marks, in one call |
+| `/transcribe` | a recording | `{text}` only |
+| `/access` | a student's access code and details | a token for that phone (`students.js`) |
 | `/me` | (the token) | is this phone still allowed? |
 | `/progress` | (the token) chapter quiz attempts and interview scores | `{ok}` — saved in Supabase |
 
-The last three, and the access check on the first two, are off until the
+The last three, and the access check on the first three, are off until the
 Supabase secrets are set — see [`../supabase/README.md`](../supabase/README.md).
-Once they are, `/` and `/transcribe` answer only a phone with a valid token.
+Once they are, the AI paths answer only a phone with a valid token. A token
+is good for 180 days (`TOKEN_MAX_MS`); after that the phone asks for the code
+again.
+
+**The daily limit** (AI marks per student per day, set on the admin page) is
+counted only when a model has actually answered. A call that came back
+"busy" or failed costs the student nothing.
+
+**Every day at 09:00 IST** a cron trigger (`[triggers]` in `wrangler.toml`)
+does one tiny read of Supabase so the free project never pauses for lack of
+activity. **Logs** of recent requests, including every `console.log` line
+below, are in the Cloudflare dashboard under the Worker's *Logs* tab
+(`[observability]` in `wrangler.toml`), so `wrangler tail` is no longer
+needed to see what happened yesterday.
 
 `/transcribe` exists because Android will not give a web page a microphone that
 stays open across a whole answer. `dictation.js` records the answer in one piece
@@ -155,7 +177,8 @@ const JUDGE_URL = "https://interview-judge.<your-account>.workers.dev";
 ```
 
 Bump `CACHE` in `sw.js` so installed phones pick up the change, and redeploy the
-site. The **AI evaluation** section now appears in Settings, switched off.
+site. The consent screen and the **AI evaluation** section in Profile now
+appear.
 
 ---
 
@@ -230,9 +253,11 @@ wrangler tail
 
 ## If you ever turn it off
 
-Set `JUDGE_URL` back to `""` in `judge.js` and redeploy the site. The setting
-disappears, cached AI results on each phone are dropped the next time a student
-switches the toggle, and everything reverts to offline scoring. Then:
+Set `JUDGE_URL` in `judge.js` and `DICTATION_URL` in `dictation.js` to `""`
+and redeploy the site. The setting disappears, cached AI results on each phone
+are dropped the next time a student switches the toggle, and everything
+reverts to offline scoring. (`ACCESS_URL` in `access.js` is separate: leave it
+to keep access codes working.) Then:
 
 ```bash
 wrangler delete

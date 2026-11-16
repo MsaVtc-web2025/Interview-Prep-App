@@ -22,6 +22,7 @@
 
 const FIELDS = "id,name,trade,batch,active,expires_on,code_changed_at,daily_ai_limit";
 const CACHE_MS = 60000;          // a code change reaches running phones within a minute
+const TOKEN_MAX_MS = 180 * 86400000;   // a phone re-enters its code twice a year
 const MAX_ROWS = 100;            // per /progress call, of each kind
 const TRIES_PER_10_MIN = 20;     // wrong codes per IP, per Worker instance
 
@@ -76,7 +77,8 @@ async function rows(res) {
    base64url(JSON {s: student id, v: when the code last changed, d: device,
    t: issued}) + "." + HMAC-SHA256 of that, keyed with ACCESS_SECRET. Not a
    secret itself - it only proves this Worker issued it. `v` is what makes a
-   code change lock out every phone that used the old code. */
+   code change lock out every phone that used the old code; `t` is what ends
+   a token after TOKEN_MAX_MS, so a copied one cannot work for ever. */
 
 const enc = new TextEncoder();
 
@@ -117,7 +119,11 @@ async function readToken(env, tok) {
   const parts = String(tok || "").split(".");
   if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
   if (!sameText(await hmac(env.ACCESS_SECRET, parts[0]), parts[1])) return null;
-  try { return JSON.parse(new TextDecoder().decode(unb64u(parts[0]))); } catch (e) { return null; }
+  let p;
+  try { p = JSON.parse(new TextDecoder().decode(unb64u(parts[0]))); } catch (e) { return null; }
+  // Too old: the app sees a 401 and asks for the code again
+  if (!p || typeof p.t !== "number" || Date.now() - p.t > TOKEN_MAX_MS) return null;
+  return p;
 }
 
 /* ---- Who is this? ---------------------------------------------------- */
@@ -162,15 +168,32 @@ export async function requireStudent(request, env) {
   return { ok: true, student: st, device: String(p.d || "") };
 }
 
-/* Count one AI call; false once the student is over today's limit */
+/* Is the student still under today's limit? A read only - nothing is counted
+   here, so a call that then fails (AI busy, no transcript) costs them nothing. */
 export async function withinDailyLimit(env, st) {
   try {
-    const res = await sb(env, "rpc/bump_ai_usage", { method: "POST", body: JSON.stringify({ sid: st.id }) });
-    const n = await rows(res);
-    return Number(n) <= st.daily_ai_limit;
+    const list = await rows(await sb(env, "ai_usage?student_id=eq." + st.id +
+      "&day=eq." + istToday() + "&select=calls"));
+    return ((list[0] && list[0].calls) || 0) < st.daily_ai_limit;
   } catch (e) {
     return true;            // never block marking because the counter failed
   }
+}
+
+/* Count one AI call - called only once a model has actually answered. The
+   caller hands it to ctx.waitUntil so the student's reply is not held up. */
+export function countAiCall(env, st) {
+  return sb(env, "rpc/bump_ai_usage", { method: "POST", body: JSON.stringify({ sid: st.id }) })
+    .catch(() => {});
+}
+
+/* Once a day (the cron in wrangler.toml): one tiny read keeps the free
+   Supabase project from pausing after seven idle days. A holiday used to
+   leave new sign-ins failing until someone pressed Restore in the dashboard. */
+export function keepAwake(env) {
+  return sb(env, "students?select=id&limit=1")
+    .then(r => console.log(JSON.stringify({ cron: "keep-awake", status: r.status })))
+    .catch(e => console.log(JSON.stringify({ cron: "keep-awake", error: String(e && e.message || e) })));
 }
 
 /* Remember the phone and when the student was last seen. Not awaited by the

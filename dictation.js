@@ -20,8 +20,9 @@
    The cost of that: the browser is now only a recorder. Turning the audio into
    text happens on the server, so speech needs internet, and the recording of
    the student's voice leaves the phone to be transcribed. Neither is true of
-   the SpeechRecognition path, which is why this is kept behind DICTATION_URL
-   and off until that is filled in.
+   the SpeechRecognition path, which is why this is kept behind DICTATION_URL,
+   and why app.js (beginListen) only records for a student who chose AI
+   marking on the consent screen - everyone else is heard by the phone itself.
 
    Audio is sent as 16 kHz mono WAV, built here from the raw samples rather than
    taken from MediaRecorder. MediaRecorder on Android produces WebM/Opus, which

@@ -105,6 +105,7 @@ tbody tr.click{cursor:pointer}
   </div>
   <div class="sp"></div>
   <span class="muted" id="who" hidden></span>
+  <button id="btnMfa" hidden>Set up two-step sign-in</button>
   <button id="btnOut" hidden>Sign out</button>
 </header>
 
@@ -126,6 +127,16 @@ tbody tr.click{cursor:pointer}
     <input id="pass" type="password" autocomplete="current-password" required>
     <div class="btns"><button class="pri" id="btnIn" type="submit">Sign in</button></div>
     <p class="msg err" id="loginMsg" role="alert" hidden></p>
+  </form>
+
+  <!-- The second step, once an admin has set up an authenticator app -->
+  <form class="card login" id="vMfa" hidden>
+    <h2>Two-step sign-in</h2>
+    <p class="muted" style="margin:0">Type the 6-digit code from your authenticator app.</p>
+    <label for="mfaCode">Code</label>
+    <input id="mfaCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+    <div class="btns"><button type="button" id="btnMfaOut">Sign out</button><button class="pri" id="btnMfaIn" type="submit">Continue</button></div>
+    <p class="msg err" id="mfaMsg" role="alert" hidden></p>
   </form>
 
   <!-- Students -->
@@ -159,6 +170,7 @@ tbody tr.click{cursor:pointer}
       <button class="pri" id="btnAdd">+ Add student</button>
       <button id="btnBatch">+ Add a batch</button>
       <button id="btnRotate" disabled title="Choose a batch first">Change codes for this batch</button>
+      <button id="btnDeleteBatch" class="danger" disabled title="Choose a batch first">Delete this batch</button>
       <div class="grow"></div>
       <button id="btnCsv">Download list (CSV)</button>
       <button id="btnReload">Refresh</button>
@@ -309,6 +321,20 @@ tbody tr.click{cursor:pointer}
       <div><label for="sExp">Stops working after (optional)</label><input id="sExp" type="date"></div>
     </div>
     <div class="btns"><button type="button" id="signupCancel">Cancel</button><button class="pri" type="submit">Make code</button></div>
+  </form>
+</div>
+
+<!-- Set up two-step sign-in (Supabase MFA, TOTP) -->
+<div class="dlgshade" id="mfaDlg" hidden>
+  <form class="dlg" id="mfaForm" role="dialog" aria-modal="true" aria-labelledby="mfaT">
+    <h2 id="mfaT">Set up two-step sign-in</h2>
+    <p class="muted" style="margin:0">Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, Aegis), scan this code or type the key, then enter the 6-digit code the app shows.</p>
+    <div style="text-align:center;margin:12px 0"><img id="mfaQr" alt="QR code for the authenticator app" width="200" height="200" style="background:#fff;border-radius:8px"></div>
+    <div class="codebox" style="font-size:15px"><span class="code" id="mfaSecret"></span></div>
+    <label for="mfaEnrolCode">Code from the app</label>
+    <input id="mfaEnrolCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+    <p class="msg err" id="mfaEnrolMsg" hidden></p>
+    <div class="btns"><button type="button" id="mfaCancel">Cancel</button><button class="pri" type="submit">Turn on</button></div>
   </form>
 </div>
 

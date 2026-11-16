@@ -1,4 +1,4 @@
-/* AI evaluation - optional, off by default.
+/* AI evaluation - optional; the student chooses on the consent screen.
 
    scoring.js counts keywords; it does not understand meaning. So an answer like
    "I like cricket and my favourite food is pizza with speed and feed tool" still
@@ -7,16 +7,16 @@
 
    Four rules, never to be broken:
 
-   1. The app is offline first. JUDGE_URL empty, no internet, the student has not
-      said yes, or the model does not answer - in every one of those cases the
-      offline result from scoring.js is used and the app works completely. This
-      file never throws; on failure it returns null.
+   1. The app is offline first. JUDGE_URL empty, no internet, the student chose
+      "this phone only", or the model does not answer - in every one of those
+      cases the offline result from scoring.js is used and the app works
+      completely. This file never throws; on failure it returns null.
 
-   2. Answer text does not leave the phone until the student explicitly says yes.
-      It is off by default, and turns on only when they read the setting and press
-      the switch. This consent is entirely separate from the progress-backup
-      consent - backup sends only scores, this sends the answer text. Yes to one
-      is not yes to the other.
+   2. Answer text - and, with dictation on, the recording of it - does not leave
+      the phone until the student has read the consent screen (app.js) and
+      chosen AI marking. The choice is theirs to change in Profile at any time.
+      This is separate from the scores sent to the institute (access.js), which
+      never carry an answer.
 
    3. No identity is sent. The question, the answer text and the language, and
       nothing else. No name, no email, no user id. The model does not need to know

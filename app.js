@@ -22,39 +22,18 @@ function newCid() {
 
 /* ---------------- Storage ---------------- */
 
-/* ---------------- Google sign-in ----------------
-
-   The Client ID is public information - it appears in the script of every web
-   app. (The Client SECRET must never go here; it belongs on a server only.)
-
-   For this to work, the app's address must be registered under Google Cloud
-   Console -> APIs & Services -> Credentials -> (this OAuth client) ->
-   "Authorized JavaScript origins". Scheme + host (+ port) only, never a path:
-       https://msavtc-web2025.github.io      correct
-       https://msavtc-web2025.github.io/Interview-Prep-App/   Google rejects this
-       http://localhost:8123                 (for testing on a computer)
-   An unregistered address gives "Error 400: origin_mismatch".
-
-   This flow needs no "Authorized redirect URIs" - the browser itself receives
-   the token and there is no server to return to.
-
-   While the OAuth consent screen is in "Testing", only accounts listed under
-   "Test users" can sign in. Press "Publish app" to open it to every student
-   (openid/email/profile are non-sensitive, so no verification is required).
-
-   Note: Google's script is blocked inside an artifact, so the button does not
-   appear there - use the name field instead. It works on your own address.
-
-   Only the name is read out of the token. No email or photo is stored, and no
-   permission or security decision rests on this token. */
-const GOOGLE_CLIENT_ID = "604155826405-15oddjk71jr042kbe4bk3j02kdgt547e.apps.googleusercontent.com";
-
 /* hands defaults to off: a mic that opens by itself picks up the student
    sitting next to you in a classroom. ai defaults to on: the offline score only
    counts words, and most students never open the settings at all. */
 /* rate 0.75 ("Slow"): the setting's own hint says to keep it on Slow for
    beginners, and every new student is one. Saved settings keep their choice. */
 const DEFAULTS = { hands: false, ask: true, speakFb: true, rate: 0.75, silence: 3000, lang: "en", ai: true, dflt2: true, track: "", pmode: "chapter", qmode: "normal" };
+
+/* The consent screen (scConsent) is shown once, before anything else, and
+   says what leaves the phone: the recording of a spoken answer to the AI
+   service, the scores to the institute. Raise this number whenever that
+   text changes and every phone is shown it again. */
+const CONSENT_VERSION = 1;
 
 /* quiz = Chapter Quiz results, apart from the interview history (see quiz.js).
    quizLog = finished chapter quizzes waiting to be sent to the institute (access.js). */
@@ -337,7 +316,7 @@ function qIsGuOnly(q) {
 /* The language picker appears twice - first thing on the intro screen, and in
    Profile. Both are painted together. aria-pressed tells a screen reader which
    one is chosen. */
-const LANG_PICKERS = ["langSeg0", "langSeg2", "langSeg3"];
+const LANG_PICKERS = ["langSeg0", "langSeg2", "langSeg3", "langSeg4"];
 
 function paintLang() {
   LANG_PICKERS.forEach(id => {
@@ -375,6 +354,7 @@ function relocalize() {
     if (!$("scRun").hidden) setPhase(phase === "idle" ? "ready" : phase);
   }
   if (!$("scProfile").hidden) paintSettings();
+  if (!$("scConsent").hidden) paintConsent();
   if (!$("scWelcome").hidden) paintTrackSelect();
   if (!$("scChapters").hidden) Quiz.renderChapters();
   if (!$("scQuizReport").hidden) Quiz.renderReport();
@@ -388,7 +368,7 @@ function catLabel(q) { return q.quiz ? q.cat : tCat(q.cat); }
 /* ---------------- Switching screens ---------------- */
 
 const SC_ID = {
-  access: "scAccess",
+  access: "scAccess", consent: "scConsent",
   splash: "scSplash", welcome: "scWelcome", stats: "scStats", practice: "scPractice",
   brief: "scBrief", run: "scRun", profile: "scProfile", help: "scHelp",
   chapters: "scChapters", qreport: "scQuizReport", summary: "scSummary"
@@ -401,6 +381,9 @@ let curScreen = "splash";        // which screen is open - used by the back butt
 function show(which) {
   // Until this phone has an access code, the code screen is the only screen
   if (which !== "access" && !Access.allowed()) which = "access";
+  // And until the student has seen what leaves the phone, the consent screen
+  if (which !== "access" && which !== "consent" && !consentGiven()) which = "consent";
+  if (which === "consent") paintConsent();
   Object.keys(SC_ID).forEach(s => { $(SC_ID[s]).hidden = s !== which; });
   curScreen = which;
   armBack();                  // keep the phone's back button inside the app
@@ -451,6 +434,7 @@ function goTab(tab) {
    button does, so the two behave identically. */
 const BACK_TO = {
   access:  null,                                                  // nothing behind it
+  consent: null,                                                  // a choice has to be made
   splash:  null,                                                  // the very first screen
   welcome: () => { show(state.user ? "practice" : "splash"); },
   brief:   () => leaveCourse(),      // same as $("btnBriefBack")
@@ -493,6 +477,34 @@ function toast(msg) {
   }, 2200);
 }
 
+/* ---------------- Consent screen ----------------
+
+   One screen, before anything else, that says what leaves the phone: the
+   recording of a spoken answer goes to the AI service to be written down and
+   marked (never with the student's name), and the scores go to MSA-VTC.
+   Nothing is sent until a choice is made here. "AI marking" and "this phone
+   only" set the same switch as Profile -> AI evaluation, so the choice can be
+   changed later. Shown again when CONSENT_VERSION changes, and for the next
+   student on a shared phone (switchStudent). */
+
+function consentGiven() { return (state.settings.consentVer || 0) >= CONSENT_VERSION; }
+
+function paintConsent() {
+  $("consentChange").textContent = t("consent.change", { profile: uiLabels().profile, ai: uiLabels().ai });
+}
+
+function giveConsent(ai) {
+  state.settings.ai = !!ai;
+  state.settings.consentVer = CONSENT_VERSION;
+  state.settings.consentAt = Date.now();
+  if (!ai) Judge.clearCache();
+  save();
+  firstScreen();
+}
+
+$("btnConsentYes").addEventListener("click", () => { Speech.prime(); giveConsent(true); });
+$("btnConsentNo").addEventListener("click", () => { Speech.prime(); giveConsent(false); });
+
 /* ---------------- First-run screen (name) ---------------- */
 
 /* The course dropdown - "All courses" first, then every trade course */
@@ -516,18 +528,6 @@ function openWelcome() {
   $("utrack").innerHTML = "";        // reread the saved choice
   paintTrackSelect();
   show("welcome");
-  /* Only our own button shows here. Google's script loads when it is tapped
-     (initGoogle), so opening this screen never contacts Google. */
-  $("gwrap").hidden = !GOOGLE_CLIENT_ID;
-  $("gerr").hidden = true;
-  if (!GOOGLE_CLIENT_ID) return;
-  if (window.google && window.google.accounts && window.google.accounts.id) {
-    renderGoogleButton();            // already asked for once - show Google's own button
-  } else {
-    $("btnGoogle").hidden = false;
-    $("btnGoogle").disabled = false;
-    $("gbtn").hidden = true;
-  }
 }
 
 function finishWelcome(name, via) {
@@ -535,101 +535,6 @@ function finishWelcome(name, via) {
   setUser(name, via || "typed");
   relocalize();          // redraws "Hello, Ravi" and the rest
   show("practice");
-}
-
-/* Google sign-in - the button appears only when GOOGLE_CLIENT_ID is filled in.
-   Only the name is read from the token; no permission rests on it, so there is
-   no need to verify the token here. */
-let googleLoading = false;
-
-function initGoogle() {
-  if (!GOOGLE_CLIENT_ID) return;
-  $("gerr").hidden = true;
-
-  // Script already loaded - just redraw the button
-  if (window.google && window.google.accounts && window.google.accounts.id) {
-    renderGoogleButton();
-    return;
-  }
-  if (googleLoading) return;         // do not add the script twice
-  googleLoading = true;
-
-  const s = document.createElement("script");
-  s.src = "https://accounts.google.com/gsi/client";
-  s.async = true;
-  s.defer = true;
-  s.onload = () => { googleLoading = false; renderGoogleButton(); };
-  /* If the script is blocked or there is no internet, fall back quietly to the
-     name field - the app works completely without Google. */
-  s.onerror = () => {
-    googleLoading = false;
-    $("btnGoogle").disabled = false;
-    onGoogleError({ type: "script-load-failed" });
-  };
-  document.head.appendChild(s);
-}
-
-function renderGoogleButton() {
-  try {
-    /* Show the wrapper first: inside a display:none element the Google button
-       measures itself wrongly and sometimes never appears at all. */
-    $("gwrap").hidden = false;
-    $("btnGoogle").hidden = true;
-    $("gbtn").hidden = false;
-    $("gbtn").innerHTML = "";
-
-    window.google.accounts.id.initialize({
-      client_id: GOOGLE_CLIENT_ID,
-      callback: onGoogleCredential,
-      auto_select: false,          // never sign in automatically - the student presses it
-      cancel_on_tap_outside: true,
-      ux_mode: "popup",
-      error_callback: onGoogleError
-    });
-    window.google.accounts.id.renderButton($("gbtn"), {
-      theme: "outline", size: "large", shape: "pill",
-      text: "signup_with", width: 280
-    });
-    // Our button only loaded Google's - say that this one is the one to tap
-    $("gerr").className = "hint";
-    $("gerr").textContent = t("welcome.googleTap");
-    $("gerr").hidden = false;
-  } catch (e) {
-    onGoogleError(e);
-  }
-}
-
-/* If Google falls over, do not leave the student stuck - they can type a name.
-   Keep the real error in the console; telling a student "origin_mismatch" helps
-   nobody.
-
-   A popup the student closed themselves (popup_closed) is not an error - there
-   is nothing to report. */
-function onGoogleError(err) {
-  const type = (err && (err.type || err.message)) || "unknown";
-  if (type === "popup_closed") return;
-  console.warn("Google sign-in unavailable:", type, err);
-  $("gerr").className = "hint warn";
-  $("gerr").hidden = false;
-  $("gerr").textContent = t("err.google");
-}
-
-/* Take only the name from Google - no email or photo is stored */
-function onGoogleCredential(res) {
-  const p = res && res.credential ? decodeJwt(res.credential) : null;
-  const name = p && (p.name || p.given_name);
-  if (name) finishWelcome(name, "google");
-  else onGoogleError({ type: "no-name-in-token" });
-}
-
-function decodeJwt(jwt) {
-  try {
-    let part = String(jwt).split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    while (part.length % 4) part += "=";       // base64url carries no padding
-    const bin = atob(part);
-    const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
-    return JSON.parse(new TextDecoder().decode(bytes));
-  } catch (e) { return null; }
 }
 
 /* Course picked -> the briefing screen first, questions after */
@@ -1063,7 +968,7 @@ function afterAsking(spoken) {
 /* Can this phone take a spoken answer at all? Either engine will do - dictation
    records the audio itself and needs no SpeechRecognition. */
 function canListen() {
-  return (Dictation.enabled() && navigator.onLine !== false) || Speech.micSupported();
+  return (Dictation.enabled() && navigator.onLine !== false && Judge.consented()) || Speech.micSupported();
 }
 
 /* What the avatar says - the greeting (if any) and then the question, both in
@@ -1137,19 +1042,20 @@ function paintLevel(v) {
 
 /* seed = text already heard, when an answer is being picked back up after the
    mic was taken away from us. */
-/* Recording to the AI (dictation) costs AI quota. The chapter quiz, and any
-   answer while the AI is busy, use the phone's own speech recognition
-   instead - free, and it needs no AI to read the words. A phone without one
-   still records. */
+/* Recording to the AI (dictation) costs AI quota, and it sends the student's
+   voice off the phone. The chapter quiz, any answer while the AI is busy, and
+   a student who chose "this phone only" on the consent screen use the phone's
+   own speech recognition instead - free, and nothing leaves the phone. A phone
+   without one still records, but only with AI marking on. */
 function phoneListens() {
-  return Speech.micSupported() && (Quiz.on() || Judge.busy());
+  return Speech.micSupported() && (Quiz.on() || Judge.busy() || !Judge.consented());
 }
 
 function beginListen(seed) {
   // Multiple choice is answered with a tap - never a mic, whatever path
   // (Hear it again, coming back to the app, any language) gets here
   if (quizMode() === "mcq") { Speech.stopListen(true); setPhase("ready"); return; }
-  if (Dictation.enabled() && navigator.onLine !== false && !phoneListens()) return beginDictation(seed);
+  if (Dictation.enabled() && navigator.onLine !== false && Judge.consented() && !phoneListens()) return beginDictation(seed);
   if (!Speech.micSupported()) {
     setPhase("ready");
     micOff = true;
@@ -1357,9 +1263,9 @@ function submit(text, judged) {
       lastResult = r;
       clearHint();
 
-      /* `q` and `answer` stay on this phone. `cid` is for the backup - the
-         server keeps (user, cid) unique, so re-sending the queue never
-         duplicates anything. See sync.js for which fields actually leave.
+      /* `q` and `answer` stay on this phone. `cid` is for the institute - the
+         server keeps (student, cid) unique, so re-sending the queue never
+         duplicates anything. See access.js for which fields actually leave.
 
          A retried AI mark replaces the offline one in the same row, so one
          answer is never counted twice. */
@@ -1382,7 +1288,6 @@ function submit(text, judged) {
         bucket(c.id).history.push(entry);
       }
       save();
-      Sync.flush();                  // does nothing when backup is off
       Access.flush();                // the scores to the institute - nothing when codes are off
       roundRecord(q, r);
 
@@ -1701,7 +1606,6 @@ function paintSettings() {
   $("setVer").textContent = t("set.version", { v: APP_VERSION });
   Stats.renderProfileStats($("profStats"));
   paintAi();
-  paintSync();
   paintAccess();
   $("swAsk").classList.toggle("on", !!s.ask);
   $("swFb").classList.toggle("on", !!s.speakFb);
@@ -1862,6 +1766,8 @@ function switchStudent() {
     state.quiz = {};
     state.quizLog = [];
     state.user = null;
+    delete state.settings.consentVer;      // the next student makes their own choice
+    delete state.settings.consentAt;
     save();
     course = null;
     renderDash();
@@ -1907,19 +1813,14 @@ Access.onLocked(why => {
   openAccess(why);
 });
 
-/* ---------------- Progress backup ----------------
-
-   With PB_URL empty in sync.js the whole section does not appear - the app stays
-   the offline app it was. When it is filled in there are three steps:
-   sign in -> consent -> sending starts. */
-
 /* ---------------- AI evaluation ----------------
 
    With JUDGE_URL empty in judge.js the whole section does not appear.
 
-   The consent is deliberately a button, not a switch: the student presses "turn
-   on" only after reading what leaves the phone. A stray finger must not send
-   answer text out. This is entirely separate from the backup consent. */
+   The choice is first made on the consent screen (giveConsent), which every
+   phone sees once before anything else. Here it is a button, not a switch:
+   the student presses "turn on" only after reading what leaves the phone,
+   and a stray finger must not send answer text out. */
 
 /* The AI button on the interview screen. It shares one setting with the button
    in settings - change either and the other follows. */
@@ -1961,40 +1862,6 @@ function paintAi() {
   $("aiState").textContent = t(!net ? "ai.stOffline" : (on ? "ai.stOn" : "ai.stOff"));
   $("btnAiOn").hidden = on;
   $("btnAiOff").hidden = !on;
-}
-
-function paintSync() {
-  const wrap = $("syncWrap");
-  if (!Sync.enabled()) { wrap.hidden = true; return; }
-  wrap.hidden = false;
-
-  const s = Sync.status();
-  const show = (id, on) => { $(id).hidden = !on; };
-
-  // One-word status on the row
-  $("syncState").textContent =
-    !s.signedIn ? t("sync.stOff")
-    : !s.consented ? t("sync.stReady")
-    : s.pending ? t("sync.stPending", { n: s.pending })
-    : t("sync.stOn");
-
-  // Detail - what is pending, when it last went, is anything stuck?
-  const bits = [];
-  if (s.signedIn) bits.push(t("sync.asName", { name: s.name || "—" }));
-  if (s.consented && !s.pending && s.lastAt) {
-    bits.push(t("sync.lastAt", { time: new Date(s.lastAt).toLocaleTimeString() }));
-  }
-  if (s.legacy) bits.push(t("sync.legacy", { n: s.legacy }));
-  if (!s.online) bits.push(t("sync.offline"));
-  else if (s.error) bits.push(t("sync.err", { e: s.error }));
-  $("syncDetail").textContent = bits.join(" · ") || t("sync.never");
-
-  show("btnSyncIn", !s.signedIn);
-  show("btnSyncOn", s.signedIn && !s.consented);
-  show("btnSyncNow", s.signedIn && s.consented && s.pending > 0);
-  show("btnSyncOff", s.signedIn && s.consented);
-  show("btnSyncErase", s.signedIn);
-  show("btnSyncOut", s.signedIn);
 }
 
 function toggle(key, el) {
@@ -2067,34 +1934,6 @@ window.addEventListener("offline", () => { paintAiTog(); if (curScreen === "prof
 $("btnHelp").addEventListener("click", () => show("help"));
 $("btnHelpBack").addEventListener("click", () => show("profile"));
 
-/* The backup buttons. The app keeps running however badly these fail - hence a
-   catch everywhere, with the error surfacing only on the status line. */
-Sync.onChange(() => { if (!$("scProfile").hidden) paintSync(); });
-
-$("btnSyncIn").addEventListener("click", () => {
-  Sync.signIn().then(paintSync).catch(paintSync);
-});
-$("btnSyncOn").addEventListener("click", () => {
-  askDialog({ title: t("sync.title"), body: t("sync.confirmOn"), yes: t("sync.turnOn") }).then(ok => {
-    if (ok) Sync.setConsent(true).then(paintSync).catch(paintSync);
-  });
-});
-$("btnSyncOff").addEventListener("click", () => {
-  Sync.setConsent(false).then(paintSync).catch(paintSync);
-});
-$("btnSyncNow").addEventListener("click", () => {
-  Sync.flush().then(paintSync);
-});
-$("btnSyncOut").addEventListener("click", () => { Sync.signOut(); paintSync(); });
-$("btnSyncErase").addEventListener("click", () => {
-  askDialog({ title: t("sync.erase"), body: t("sync.confirmErase"), yes: t("set.resetYes"), danger: true }).then(ok => {
-    if (!ok) return;
-    Sync.eraseRemote()
-      .then(n => { toast(t("sync.erased", { n: n })); paintSync(); })
-      .catch(paintSync);
-  });
-});
-
 $("swAsk").addEventListener("click", () => toggle("ask"));
 $("swFb").addEventListener("click", () => toggle("speakFb"));
 
@@ -2148,12 +1987,6 @@ $("uname").addEventListener("keydown", ev => {
   if (ev.key === "Enter") { ev.preventDefault(); finishWelcome($("uname").value); }
 });
 $("btnChangeName").addEventListener("click", openWelcome);
-/* Loads Google's script and shows Google's own button in place of ours - the
-   student taps that one to choose their account. */
-$("btnGoogle").addEventListener("click", () => {
-  $("btnGoogle").disabled = true;
-  initGoogle();
-});
 
 /* Intro screen - "Get started" asks for a name, "Maybe later" goes straight to
    practice */
@@ -2417,12 +2250,10 @@ if (!Access.allowed()) {
   Access.probe().then(open => { if (open && curScreen === "access") firstScreen(); });
 } else firstScreen();
 
-/* Send any pending progress when the app opens - a no-op when backup is off.
-   Not right at startup but slightly after: let the first screen paint. Then
+/* Not right at startup but slightly after, so the first screen paints first:
    ask the institute whether this phone is still allowed, and send it the
-   results it has not had yet. */
+   results it has not had yet. A no-op while access codes are off. */
 setTimeout(() => {
-  try { Sync.flush(); } catch (e) {}
   Access.recheck().then(() => Access.flush()).catch(() => {});
 }, 2500);
 

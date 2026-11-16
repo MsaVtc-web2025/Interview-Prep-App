@@ -144,9 +144,16 @@ language sql stable set search_path = public as $$
   select (now() at time zone 'Asia/Kolkata')::date;
 $$;
 
+-- An admin, signed in properly. Once the account has an authenticator app set
+-- up (admin.html -> "Set up two-step sign-in"), a session that skipped the
+-- code (aal1) is not an admin here either - so every policy below refuses it,
+-- and a stolen password alone reads nothing.
 create or replace function public.is_admin() returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.admins where user_id = auth.uid());
+  select exists (select 1 from public.admins where user_id = auth.uid())
+     and (coalesce(auth.jwt() ->> 'aal', 'aal1') = 'aal2'
+          or not exists (select 1 from auth.mfa_factors f
+                          where f.user_id = auth.uid() and f.status = 'verified'));
 $$;
 
 -- Count one AI call and return the day's total. Called by the Worker only.

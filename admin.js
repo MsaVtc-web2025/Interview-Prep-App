@@ -181,7 +181,7 @@ const Admin = (function () {
   /* ---------------- Screens ---------------- */
 
   function view(name) {
-    ["vSetup", "vLogin", "vMain"].forEach(v => { $(v).hidden = v !== name; });
+    ["vSetup", "vLogin", "vMfa", "vMain"].forEach(v => { $(v).hidden = v !== name; });
   }
 
   async function start(client) {
@@ -208,6 +208,14 @@ const Admin = (function () {
   }
 
   async function enter(session) {
+    // An admin with an authenticator app set up gives its code on every sign-in
+    if (await needsSecondStep()) {
+      view("vMfa");
+      $("mfaMsg").hidden = true;
+      $("mfaCode").value = "";
+      $("mfaCode").focus();
+      return;
+    }
     const { data: ok, error } = await sb.rpc("is_admin");
     if (error || !ok) {
       await sb.auth.signOut();
@@ -217,17 +225,111 @@ const Admin = (function () {
       return;
     }
     $("who").textContent = (session && session.user && session.user.email) || "";
-    $("who").hidden = $("btnOut").hidden = false;
+    $("who").hidden = $("btnOut").hidden = $("btnMfa").hidden = false;
     view("vMain");
+    paintMfa();
     await load();
   }
 
   async function signOut() {
     await sb.auth.signOut();
     students = [];
-    $("who").hidden = $("btnOut").hidden = true;
+    $("who").hidden = $("btnOut").hidden = $("btnMfa").hidden = true;
     closeStudent();
     view("vLogin");
+  }
+
+  /* ---------------- Two-step sign-in ----------------
+     Supabase MFA with an authenticator app (TOTP), free on every plan. Once
+     an admin has set one up, every sign-in asks for its code, and is_admin()
+     in schema.sql refuses a session that skipped that step - so a phished
+     password alone opens nothing. */
+
+  let enrolId = null;          // the factor being set up, until its first code is verified
+
+  async function verifiedFactor() {
+    const { data } = await sb.auth.mfa.listFactors();
+    return ((data && data.totp) || []).find(f => f.status === "verified") || null;
+  }
+
+  async function needsSecondStep() {
+    const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    return !!(data && data.nextLevel === "aal2" && data.currentLevel !== "aal2");
+  }
+
+  async function mfaSubmit(ev) {
+    ev.preventDefault();
+    $("mfaMsg").hidden = true;
+    const f = await verifiedFactor();
+    if (!f) return signOut();
+    $("btnMfaIn").disabled = true;
+    const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: f.id, code: $("mfaCode").value.trim() });
+    $("btnMfaIn").disabled = false;
+    if (error) {
+      $("mfaMsg").textContent = "That code did not work. Wait for the next one and try again.";
+      $("mfaMsg").hidden = false;
+      return;
+    }
+    $("mfaCode").value = "";
+    const { data } = await sb.auth.getSession();
+    enter(data && data.session);
+  }
+
+  async function paintMfa() {
+    const f = await verifiedFactor();
+    $("btnMfa").textContent = f ? "Two-step sign-in: on" : "Set up two-step sign-in";
+    $("btnMfa").dataset.on = f ? "1" : "";
+  }
+
+  async function openMfa() {
+    if ($("btnMfa").dataset.on) {
+      const ok = await ask("Turn off two-step sign-in?",
+        "Your password alone will open this page again. Do this only to move to a new phone, and set it up again straight after.",
+        "Turn off", true);
+      if (!ok) return;
+      const f = await verifiedFactor();
+      if (f) {
+        const { error } = await sb.auth.mfa.unenroll({ factorId: f.id });
+        if (error) return fail(error);
+      }
+      toast("Two-step sign-in turned off.");
+      return paintMfa();
+    }
+    // A set-up that was never finished is cleared first
+    const { data } = await sb.auth.mfa.listFactors();
+    for (const f of (data && data.totp) || []) {
+      if (f.status !== "verified") await sb.auth.mfa.unenroll({ factorId: f.id });
+    }
+    const { data: en, error } = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "MSA-VTC admin" });
+    if (error) return fail(error);
+    enrolId = en.id;
+    $("mfaQr").src = en.totp.qr_code;
+    $("mfaSecret").textContent = en.totp.secret;
+    $("mfaEnrolCode").value = "";
+    $("mfaEnrolMsg").hidden = true;
+    $("mfaDlg").hidden = false;
+    $("mfaEnrolCode").focus();
+  }
+
+  async function mfaEnrolVerify(ev) {
+    ev.preventDefault();
+    if (!enrolId) return;
+    const { error } = await sb.auth.mfa.challengeAndVerify({ factorId: enrolId, code: $("mfaEnrolCode").value.trim() });
+    if (error) {
+      $("mfaEnrolMsg").textContent = "That code did not work. Check the phone's clock is right, wait for the next code and try again.";
+      $("mfaEnrolMsg").hidden = false;
+      return;
+    }
+    $("mfaDlg").hidden = true;
+    enrolId = null;
+    toast("Two-step sign-in is on. From now on, sign in with your password and the code.");
+    paintMfa();
+  }
+
+  async function mfaEnrolCancel() {
+    if (enrolId) { try { await sb.auth.mfa.unenroll({ factorId: enrolId }); } catch (e) {} }
+    enrolId = null;
+    $("mfaDlg").hidden = true;
   }
 
   /* ---------------- The student list ---------------- */
@@ -285,8 +387,8 @@ const Admin = (function () {
         "<td>" + when(s.last_seen_at, true) + "</td></tr>";
     }).join("");
     $("noRows").hidden = list.length > 0;
-    $("btnRotate").disabled = !$("fBatch").value;
-    $("btnRotate").title = $("fBatch").value ? "" : "Choose a batch first";
+    $("btnRotate").disabled = $("btnDeleteBatch").disabled = !$("fBatch").value;
+    $("btnRotate").title = $("btnDeleteBatch").title = $("fBatch").value ? "" : "Choose a batch first";
 
     const week = Date.now() - 7 * 86400000;
     const sum = k => students.reduce((n, s) => n + Number(s[k] || 0), 0);
@@ -550,6 +652,25 @@ const Admin = (function () {
     if (made.length) showCodes(made, "New codes for " + batch + ". The old ones no longer work.");
   }
 
+  /* The retention rule (docs/DATA-RETENTION.md): a finished batch is deleted
+     whole - students, codes, phones and results - once its numbers have been
+     taken down. Nothing is kept on the server afterwards. */
+  async function deleteBatch() {
+    const batch = $("fBatch").value;
+    const list = students.filter(s => s.batch === batch);
+    if (!batch || !list.length) return;
+    const ok = await ask("Delete the whole batch " + batch + "?",
+      "This removes all " + list.length + " students in it, their access codes, the phones they used and ALL their results. " +
+      "Download the list (CSV) first if you need the numbers. This cannot be undone.",
+      "Delete " + list.length + " students", true);
+    if (!ok) return;
+    const { error } = await sb.from("students").delete().in("id", list.map(s => s.id));
+    if (error) return fail(error);
+    $("fBatch").value = "";
+    toast("Batch " + batch + " deleted.");
+    load();
+  }
+
   /* ---------------- Sign-up codes ----------------
      One code for many students: the Worker gives each one who signs up with
      it a record of their own (backend/worker/students.js). */
@@ -678,6 +799,12 @@ const Admin = (function () {
     $("signupList").addEventListener("click", signupAction);
     $("vLogin").addEventListener("submit", signIn);
     $("btnOut").addEventListener("click", signOut);
+    $("vMfa").addEventListener("submit", mfaSubmit);
+    $("btnMfaOut").addEventListener("click", signOut);
+    $("btnMfa").addEventListener("click", openMfa);
+    $("mfaForm").addEventListener("submit", mfaEnrolVerify);
+    $("mfaCancel").addEventListener("click", mfaEnrolCancel);
+    $("btnDeleteBatch").addEventListener("click", deleteBatch);
     ["q", "fTrade", "fBatch", "fStatus"].forEach(id => $(id).addEventListener("input", render));
     $("btnReload").addEventListener("click", load);
     $("btnCsv").addEventListener("click", listCsv);
@@ -716,6 +843,7 @@ const Admin = (function () {
       else if (!$("addDlg").hidden) $("addDlg").hidden = true;
       else if (!$("batchDlg").hidden) $("batchDlg").hidden = true;
       else if (!$("signupDlg").hidden) $("signupDlg").hidden = true;
+      else if (!$("mfaDlg").hidden) mfaEnrolCancel();
       else if (!$("detail").hidden) closeStudent();
     });
   }

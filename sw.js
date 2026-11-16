@@ -1,7 +1,7 @@
 /* Service worker — caches everything so the app works with no internet.
    NOTE: bump CACHE whenever any file below changes, otherwise installed
    phones keep running the old version. */
-const CACHE = "interview-practice-v70";
+const CACHE = "interview-practice-v71";
 
 const ASSETS = [
   "./",
@@ -24,8 +24,6 @@ const ASSETS = [
   "./quiz.js",
   "./scoring.js",
   "./stats.js",
-  "./vendor/pocketbase.umd.js",
-  "./sync.js",
   "./access.js",
   "./judge.js",
   "./speech.js",
@@ -43,8 +41,12 @@ const ASSETS = [
 self.addEventListener("install", ev => {
   ev.waitUntil(
     caches.open(CACHE)
-      // one missing file must not break the whole install
-      .then(c => Promise.all(ASSETS.map(a => c.add(a).catch(() => {}))))
+      /* cache: "reload" goes past the browser's own HTTP cache, so a new
+         version is fetched from the server rather than the copy GitHub Pages
+         told the browser to keep for ten minutes. One missing file must not
+         break the whole install. */
+      .then(c => Promise.all(ASSETS.map(a =>
+        c.add(new Request(a, { cache: "reload" })).catch(() => {}))))
       .then(() => self.skipWaiting())
   );
 });
@@ -67,24 +69,17 @@ self.addEventListener("fetch", ev => {
      network, never a stale copy, never the app in its place when offline. */
   if (/\/admin(\.html|\.js)?$/.test(new URL(ev.request.url).pathname)) return;
 
-  /* App shell: network first, so a new version reaches students as soon as
-     they open the app online. Falls back to cache when offline. */
-  if (ev.request.mode === "navigate") {
-    ev.respondWith(
-      fetch(ev.request)
-        .then(res => {
-          const copy = res.clone();
-          caches.open(CACHE).then(c => c.put(ev.request, copy)).catch(() => {});
-          return res;
-        })
-        .catch(() => caches.match(ev.request).then(hit => hit || caches.match("./index.html")))
-    );
-    return;
-  }
+  /* Everything, the page included, comes from the cache of ONE version.
 
-  /* Everything else: cache first — the app has no server data. */
+     index.html used to be fetched network-first while the scripts were
+     cache-first, so a phone opening the app online right after a release ran
+     the new HTML with the old scripts for one session - and any release that
+     renamed an element broke on that first open. Now the whole version is
+     installed together: the browser checks sw.js itself on every open (it
+     never caches that file), the new worker fills a new cache, and app.js
+     reloads the page as soon as the student is between screens. */
   ev.respondWith(
-    caches.match(ev.request).then(hit => {
+    caches.match(ev.request, { ignoreSearch: true }).then(hit => {
       if (hit) return hit;
       return fetch(ev.request)
         .then(res => {
@@ -94,7 +89,11 @@ self.addEventListener("fetch", ev => {
           }
           return res;
         })
-        .catch(() => caches.match("./index.html"));
+        /* Offline and not cached: the page gets the app shell; a script or
+           image gets a plain error, never HTML in its place. */
+        .catch(() => ev.request.mode === "navigate"
+          ? caches.match("./index.html")
+          : new Response("", { status: 503, statusText: "offline" }));
     })
   );
 });

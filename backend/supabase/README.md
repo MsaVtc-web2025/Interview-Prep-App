@@ -64,6 +64,16 @@ phone. Personal codes and sign-up codes can be used side by side.
    select id, email from auth.users where email = 'instructor@greenashram.org';
    ```
 
+4. **Authentication → Sign In / Providers → Multi-factor authentication**:
+   turn **TOTP** on (free on every plan). Then each admin opens `admin.html`,
+   signs in, and presses **Set up two-step sign-in** in the top bar: scan the
+   code with an authenticator app (Google Authenticator, Microsoft
+   Authenticator, Aegis) and type the 6-digit code once. From then on every
+   sign-in asks for the code, and the database itself (`is_admin()` in
+   `schema.sql`) refuses a session that skipped it, so a leaked password
+   alone shows nothing. Lost the phone? Another admin can delete the factor
+   under Authentication → Users → the user → MFA.
+
 ## 3. Connect the admin page
 
 **Project Settings → API Keys.** At the top of `admin.js`:
@@ -135,6 +145,7 @@ From this moment AI marking needs a code, so do step 5 right after.
 | Limit AI marking | **AI marks per day** (150 by default) |
 | See results | Click a student: chapter by chapter (attempts, best, last, average), interview practice, latest attempts, phones used |
 | Take it to Excel / Sheets | **Download list (CSV)**, or **Download this student's results** |
+| Remove a finished batch (the retention rule in `docs/DATA-RETENTION.md`) | Choose the batch → **Delete this batch**. Download the CSV first if the numbers are still needed. |
 
 **Many phones on one code** (see *Phones used*) usually means the code was
 shared — change it.
@@ -146,10 +157,13 @@ for the next code.
 ## Limits of the free plan
 
 * 500 MB of database — years of results for a few hundred students.
-* **The project pauses after 7 days with no activity.** Students using the app
-  keep it awake. After a holiday, open the Supabase dashboard and press
-  *Restore*; nothing is lost. While it is paused, phones already signed in keep
-  working offline and send their results later.
+* **The project pauses after 7 days with no activity.** The Worker reads one
+  row every morning (a cron trigger, see `../worker/README.md`) so a holiday
+  no longer pauses it. If it ever does pause, open the Supabase dashboard and
+  press *Restore*; nothing is lost. While it is paused, phones already signed
+  in keep working offline and send their results later.
+* **No automatic backups on the free plan.** Download the list and each
+  batch's results as CSV at the end of every term.
 
 ## Charts and insights (optional)
 

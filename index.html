@@ -166,7 +166,6 @@ h2.sec{font-size:17px;margin:24px 0 10px;color:var(--ink);font-weight:700}
 .langbig button[data-l="gu"]{font-family:"Noto Sans Gujarati","Shruti",sans-serif}
 .langbig button[data-l="hi"]{font-family:"Noto Sans Devanagari","Nirmala UI","Mangal",sans-serif}
 .langbig button.on{border-color:var(--accent);background:var(--soft);color:var(--accent-d)}
-#btnGoogle{margin-top:0}
 .splash .lead{font-size:21px;color:var(--lab);margin:0;line-height:1.35;font-weight:500}
 .feats{list-style:none;margin:44px 0 0;padding:0;display:flex;flex-direction:column;gap:22px}
 .feats li{display:flex;gap:16px;align-items:center}
@@ -218,12 +217,11 @@ h2.sec{font-size:17px;margin:24px 0 10px;color:var(--ink);font-weight:700}
 .wel .accnames{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .wel input:focus,.wel select:focus{outline:2px solid rgba(47,95,224,.35);outline-offset:1px;border-color:var(--accent)}
 .wel .why{font-size:12.5px;color:var(--muted);margin:11px 2px 0;line-height:1.5}
-.wel .or{
-  display:flex;align-items:center;gap:12px;margin:20px 0;
-  font-size:11.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.5px
-}
-.wel .or::before,.wel .or::after{content:"";height:1px;background:var(--line);flex:1}
-#gbtn{display:flex;justify-content:center;min-height:44px}
+/* The consent screen: the three points, as running text beside an icon */
+.feats.consent{margin:22px 0 0;gap:16px}
+.feats.consent li{align-items:flex-start}
+.feats.consent .li{margin-top:1px}
+.feats.consent i{font-size:14.5px;color:var(--ink);line-height:1.5;margin:0}
 
 /* ---------- Home and practice ---------- */
 .hero{padding:0 0 20px}
@@ -1109,6 +1107,49 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
   </div>
 </div>
 
+<!-- ============ Consent screen ============
+     Shown once before anything else, and again whenever this text changes
+     (CONSENT_VERSION in app.js). It says what leaves the phone and to whom.
+     The choice is the same one as the AI switch in Profile, so it can be
+     changed at any time. -->
+<div id="scConsent" hidden>
+  <div class="wrap">
+    <div class="wel">
+      <div class="langfirst">
+        <p class="cap">Language · ભાષા · भाषा</p>
+        <div class="langbig" id="langSeg4" role="group" aria-label="Language">
+          <button data-l="en" lang="en">English</button>
+          <button data-l="gu" lang="gu">ગુજરાતી</button>
+          <button data-l="hi" lang="hi">हिन्दी</button>
+        </div>
+      </div>
+      <div class="logo"><img src="./logo.png" alt=""></div>
+      <h1 data-i18n="consent.title">Before you start</h1>
+      <p class="lead" data-i18n="consent.lead"></p>
+      <ul class="feats consent">
+        <li>
+          <span class="li green"><svg class="svi" aria-hidden="true"><use href="#i-mic"/></svg></span>
+          <div><i data-i18n="consent.p1"></i></div>
+        </li>
+        <li>
+          <span class="li blue"><svg class="svi" aria-hidden="true"><use href="#i-cloud"/></svg></span>
+          <div><i data-i18n="consent.p2"></i></div>
+        </li>
+        <li>
+          <span class="li gray"><svg class="svi" aria-hidden="true"><use href="#i-info"/></svg></span>
+          <div><i data-i18n="consent.p3"></i></div>
+        </li>
+      </ul>
+      <p class="why" id="consentChange"></p>
+      <div class="stack" style="margin-top:18px">
+        <button class="act" id="btnConsentYes" data-i18n="consent.yes">Continue with AI marking</button>
+        <button class="act ghost" id="btnConsentNo" data-i18n="consent.no">Practise on this phone only</button>
+      </div>
+      <p class="why" style="text-align:center;margin-top:22px">MSA-VTC · Muniseva Ashram Vocational Training Centre</p>
+    </div>
+  </div>
+</div>
+
 <!-- ============ Name entry screen ============ -->
 <div id="scWelcome" hidden>
   <div class="wrap">
@@ -1131,16 +1172,6 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
 
       <div class="stack" style="margin-top:18px">
         <button class="act" id="btnSaveName" data-i18n="btn.continue">Continue</button>
-      </div>
-
-      <div id="gwrap" hidden>
-        <div class="or" data-i18n="welcome.or">or</div>
-        <!-- Our own button. Google's script is loaded only when this is
-             tapped, so the phone contacts Google only if the student asks. -->
-        <button class="act ghost" id="btnGoogle" data-i18n="welcome.google">Sign up with Google</button>
-        <div id="gbtn" hidden></div>
-        <!-- Reported here if Google falls over, so the student is not stuck -->
-        <p class="hint warn" id="gerr" hidden></p>
       </div>
 
       <div class="row" style="margin-top:14px">
@@ -1488,7 +1519,6 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
 
     </div>
 
-    <!-- Progress backup - shown only when PB_URL is set in sync.js -->
     <!-- AI evaluation - shown only when JUDGE_URL is set in judge.js -->
     <div id="aiWrap" hidden>
       <h2 class="grp" data-i18n="ai.grp">AI evaluation</h2>
@@ -1529,32 +1559,6 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
             <div class="stack">
               <button class="act ghost" id="btnAccSend" data-i18n="acc.sendNow">Send results now</button>
               <button class="mini" id="btnAccSwitch" data-i18n="acc.switch">Switch student</button>
-            </div>
-          </div>
-        </details>
-      </div>
-    </div>
-
-    <div id="syncWrap" hidden>
-      <h2 class="grp" data-i18n="sync.grp">Progress backup</h2>
-      <div class="group">
-        <details class="lrow">
-          <summary class="lhead">
-            <span class="li blue"><svg class="svi" aria-hidden="true"><use href="#i-cloud"/></svg></span>
-            <span class="lt" data-i18n="sync.title">Back up my progress</span>
-            <span class="lv" id="syncState">—</span>
-            <svg class="svi sm chev" aria-hidden="true"><use href="#i-next"/></svg>
-          </summary>
-          <div class="lbody">
-            <p class="sub" data-i18n="sync.what"></p>
-            <p class="sub" id="syncDetail">—</p>
-            <div class="stack">
-              <button class="act ghost" id="btnSyncIn" data-i18n="sync.signIn">Sign in with Google</button>
-              <button class="act ghost" id="btnSyncOn" hidden data-i18n="sync.turnOn">Turn on backup</button>
-              <button class="act ghost" id="btnSyncNow" hidden data-i18n="sync.now">Send now</button>
-              <button class="mini" id="btnSyncOff" hidden data-i18n="sync.turnOff">Turn off backup</button>
-              <button class="mini danger" id="btnSyncErase" hidden data-i18n="sync.erase">Erase my data from the server</button>
-              <button class="mini" id="btnSyncOut" hidden data-i18n="sync.signOut">Sign out</button>
             </div>
           </div>
         </details>
@@ -1633,8 +1637,6 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
 <script src="./mcq-nursing.js"></script>
 <script src="./scoring.js"></script>
 <script src="./stats.js"></script>
-<script src="./vendor/pocketbase.umd.js"></script>
-<script src="./sync.js"></script>
 <script src="./access.js"></script>
 <script src="./judge.js"></script>
 <script src="./speech.js"></script>

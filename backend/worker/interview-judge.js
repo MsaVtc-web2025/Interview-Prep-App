@@ -21,7 +21,7 @@
  * Deploy: see README.md in this folder.
  */
 
-import { accessOn, requireStudent, studentRoute, withinDailyLimit } from "./students.js";
+import { accessOn, requireStudent, studentRoute, withinDailyLimit, countAiCall, keepAwake } from "./students.js";
 import { groqChatModels, groqSttModels, groqMark, groqTranscribe } from "./groq.js";
 
 const CRITERIA = ["communication", "sentences", "thought", "speechGrammar", "accuracy", "coherence"];
@@ -614,6 +614,10 @@ export default {
       }
       if (student && !(await withinDailyLimit(env, student))) return json({ error: "daily_limit" }, 429, head);
 
+      /* One of the student's daily calls - counted only once a model has
+         answered, so a busy or failed call never uses up their day */
+      const counted = res => { if (student && res) ctx.waitUntil(countAiCall(env, student)); return res; };
+
       /* The budget is the ceiling and it is enforced, not summed: each step
          only starts if there is time left for it inside the 40s the client
          waits. */
@@ -689,7 +693,7 @@ export default {
          is the other's backup. */
       for (const step of lg === "gu" ? [viaGemini, viaGroq] : [viaGroq, viaGemini]) {
         const res = await step();
-        if (res) return res;
+        if (res) return counted(res);
       }
       if (all.every(rests)) return aiBusy(all, head);
       return json({ error: lastErr }, 502, head);
@@ -725,6 +729,15 @@ export default {
       await env.RATE.put(rateKey, String(used + 1), { expirationTtl: 129600 });
     }
 
+    // Marked: now it counts against the student's day (never before)
+    if (student) ctx.waitUntil(countAiCall(env, student));
     return json(mk.out, 200, head);
+  },
+
+  /* The cron in wrangler.toml ([triggers]). Today it has one job: keep the
+     free Supabase project awake. Nothing to do while access codes are off. */
+  async scheduled(event, env, ctx) {
+    if (!accessOn(env)) return;
+    ctx.waitUntil(keepAwake(env));
   }
 };
