@@ -394,21 +394,34 @@ const Dictation = (function () {
     return h;
   }
 
+  /* A Blob as base64, for the older upload format below */
+  function blobBase64(blob) {
+    return new Promise(resolve => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || "").replace(/^data:[^,]*,/, ""));
+      r.onerror = () => resolve("");
+      r.readAsDataURL(blob);
+    });
+  }
+
   /* Post a recorded answer to url with meta (the question, the language...).
      Resolves the Response, or null on no connection or the time running out.
      Never rejects. Sends Opus where it can (see the note at the top); a 415
-     needs_wav sends the same answer again as WAV. */
+     needs_wav sends the same answer again as WAV.
+
+     A Worker older than this file reads only base64 inside JSON, and answers
+     the multipart upload with 400 - which reached the student as "nothing was
+     heard" (19 Nov 2026, when the live Worker had been deployed without this
+     repository's backend/worker). So a 400 sends the same answer once more,
+     as WAV in that older format. A current Worker never needs it. */
   function send(url, meta, payload, timeoutMs) {
     const lang = (meta && meta.lang) || "en";
     const useOpus = !!(payload && payload.opus) && OPUS_LANGS.indexOf(lang) >= 0;
 
-    const post = blob => {
-      const form = new FormData();
-      form.append("meta", JSON.stringify(Object.assign({}, meta, { mimeType: blob.type })));
-      form.append("audio", blob, blob.type === "audio/wav" ? "answer.wav" : "answer.webm");
+    const request = (body, headers) => {
       let ctrl = null, timer = null;
       try { ctrl = new AbortController(); } catch (e) { ctrl = null; }
-      const opts = { method: "POST", headers: uploadHeaders(), body: form };
+      const opts = { method: "POST", headers: headers, body: body };
       if (ctrl) {
         opts.signal = ctrl.signal;
         timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, timeoutMs || TIMEOUT_MS);
@@ -418,9 +431,21 @@ const Dictation = (function () {
         .then(res => { if (timer) clearTimeout(timer); return res; });
     };
 
+    const post = blob => {
+      const form = new FormData();
+      form.append("meta", JSON.stringify(Object.assign({}, meta, { mimeType: blob.type })));
+      form.append("audio", blob, blob.type === "audio/wav" ? "answer.wav" : "answer.webm");
+      return request(form, uploadHeaders());
+    };
+
+    const postOld = () => blobBase64(payload.wav).then(b64 => b64
+      ? request(JSON.stringify(Object.assign({}, meta, { audio: b64, mimeType: "audio/wav" })), workerHeaders())
+      : null);
+
     if (!payload || !payload.wav) return Promise.resolve(null);
-    if (!useOpus) return post(payload.wav);
-    return post(payload.opus).then(res => res && res.status === 415 ? post(payload.wav) : res);
+    return (useOpus ? post(payload.opus) : post(payload.wav))
+      .then(res => res && res.status === 415 && useOpus ? post(payload.wav) : res)
+      .then(res => res && res.status === 400 ? postOld() : res);
   }
 
   /* Transcript only - used when AI marking is off, so there is nothing to mark
