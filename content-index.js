@@ -5,5 +5,8 @@
 
 const CONTENT_INDEX = {
   "cnc": {"chapters":28,"files":["chapters-cnc.js","mcq-cnc.js"]},
-  "nursing": {"chapters":14,"files":["chapters-nursing.js","mcq-nursing.js"]}
+  "electrician": {"chapters":16,"files":["chapters-electrician.js","mcq-electrician.js"]},
+  "fitter": {"chapters":28,"files":["chapters-fitter.js","mcq-fitter.js"]},
+  "nursing": {"chapters":14,"files":["chapters-nursing.js","mcq-nursing.js"]},
+  "welding": {"chapters":23,"files":["chapters-welding.js","mcq-welding.js"]}
 };

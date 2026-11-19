@@ -196,9 +196,12 @@ function trackCourse() {
   return c && c.mode === "technical" ? c : null;
 }
 
+/* A trade with a book but no interview questions yet (Fitter) is in the
+   Chapter Quiz only, so it gets no interview tile */
 function visibleCourses() {
   const tc = trackCourse();
-  return tc ? COURSES.filter(c => c.mode === "interview" || c === tc) : COURSES;
+  const asked = COURSES.filter(c => c.questions.length);
+  return tc ? asked.filter(c => c.mode === "interview" || c === tc) : asked;
 }
 
 /* The two modes at the top of the practice tab - the book's chapters, or the

@@ -24,7 +24,9 @@ const COURSE_I18N = {
   nursing:     { en: { name: "Nursing",             tagline: "Patient care, hygiene and first aid" },
                  hi: { name: "नर्सिंग",              tagline: "Patient की देखभाल, Hygiene और First Aid" } },
   welding:     { en: { name: "Welding",             tagline: "Arc, MIG, TIG and welding safety" },
-                 hi: { name: "वेल्डिंग",             tagline: "आर्क, MIG, TIG और वेल्डिंग Safety" } }
+                 hi: { name: "वेल्डिंग",             tagline: "आर्क, MIG, TIG और वेल्डिंग Safety" } },
+  fitter:      { en: { name: "Fitter & Fabrication", tagline: "Hand tools, measuring, drilling and fitting" },
+                 hi: { name: "फिटर और फैब्रिकेशन",  tagline: "Hand Tools, माप, Drilling और Fitting" } }
 };
 
 /* Question category (cat) */

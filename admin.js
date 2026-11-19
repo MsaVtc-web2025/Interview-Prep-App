@@ -24,7 +24,7 @@ const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 const TRADES = [
   ["cnc", "CNC Machining"], ["nursing", "Nursing"], ["electrician", "Electrician"],
   ["automotive", "Automobile"], ["evehicle", "E-Vehicle"], ["welding", "Welding"],
-  ["computer", "Computer"], ["interview", "Interview (General)"]
+  ["computer", "Computer"], ["fitter", "Fitter & Fabrication"], ["interview", "Interview (General)"]
 ];
 const TRADE_NAME = Object.fromEntries(TRADES);
 

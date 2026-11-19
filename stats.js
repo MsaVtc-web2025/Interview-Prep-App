@@ -85,7 +85,8 @@ const Stats = (function () {
     }).filter(c => c.n);
 
     // Average per course (do not use bucket() — it adds empty courses to storage)
-    const courses = COURSES.map(c => {
+    // (a trade with no interview questions yet is left out)
+    const courses = COURSES.filter(c => c.questions.length).map(c => {
       const h = (state.courses[c.id] && state.courses[c.id].history) || [];
       return { def: c, n: h.length, avg: mean(h.map(e => e.overall)) };
     });
