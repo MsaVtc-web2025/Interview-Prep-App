@@ -4,8 +4,10 @@
 "use strict";
 
 const CONTENT_INDEX = {
+  "automotive": {"chapters":40,"files":["chapters-automotive.js","mcq-automotive.js"]},
   "cnc": {"chapters":28,"files":["chapters-cnc.js","mcq-cnc.js"]},
   "electrician": {"chapters":16,"files":["chapters-electrician.js","mcq-electrician.js"]},
+  "evehicle": {"chapters":10,"files":["chapters-evehicle.js","mcq-evehicle.js"]},
   "fitter": {"chapters":28,"files":["chapters-fitter.js","mcq-fitter.js"]},
   "nursing": {"chapters":14,"files":["chapters-nursing.js","mcq-nursing.js"]},
   "welding": {"chapters":23,"files":["chapters-welding.js","mcq-welding.js"]}
