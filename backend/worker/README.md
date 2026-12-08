@@ -89,6 +89,13 @@ wrangler secret put VLLM_MODEL      # optional; default google/gemma-4-E4B-it
 Server setup (systemd unit, tunnel): [`../vllm/README.md`](../vllm/README.md).
 To switch it off: `wrangler secret delete VLLM_URL`.
 
+**Gemma only** (`MARK_WITH` secret set to `vllm`, on since 2026-12-08 to
+measure its reliability): answers are marked by Gemma and nothing else. If it
+is down, the app marks offline ("Marked offline") until it is back - no
+other AI is asked. Spoken answers are still written down by Whisper or
+Gemini, which only write, never mark. Back to every pool:
+`wrangler secret delete MARK_WITH`.
+
 **Workers AI needs no key.** It runs on this Worker's own Cloudflare account
 (`[ai]` in `wrangler.toml`), with a daily free allowance counted in "neurons"
 (see Cloudflare's Workers AI pricing page for today's figure). When it is used

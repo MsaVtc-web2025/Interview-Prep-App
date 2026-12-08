@@ -25,6 +25,14 @@ import { accessOn, requireStudent, studentRoute, withinDailyLimit, countAiCall, 
 import { groqChatModels, groqSttModels, groqMark, groqTranscribe } from "./groq.js";
 import { cfChatModels, cfSttModels, cfMark, cfTranscribe } from "./workers-ai.js";
 import { vllmOn, vllmChatModels, vllmMark } from "./vllm.js";
+
+/* MARK_WITH=vllm (a Worker secret): every answer is marked by our own Gemma
+   server and nothing else - set 2026-12-08 to measure how reliable it is on
+   its own. When it is down the app marks offline, as with no AI at all.
+   Spoken answers are still written down by Whisper or Gemini (vLLM runs
+   text-only); they only write, they do not mark. Delete the secret to go
+   back to every pool. Ignored while vLLM itself is not set up. */
+const ownOnly = env => String(env.MARK_WITH || "").trim().toLowerCase() === "vllm" && vllmOn(env);
 import { readAudioBody, base64Of } from "./audio.js";
 import { checkModels, weeklyBackup } from "./health.js";
 
@@ -256,7 +264,8 @@ async function markAnswer(env, ctx, body, budgetMs) {
   const own = vllmChatModels(env).map(m => ({ via: "vllm", m: m }));
   // Our own server first: no quota. Then Gemini reads and writes Gujarati
   // better; English and Hindi go to Groq first. Workers AI is the last pool.
-  const stack = own.concat(body.lang === "gu" ? gem.concat(groq) : groq.concat(gem)).concat(cf);
+  const stack = ownOnly(env) ? own
+    : own.concat(body.lang === "gu" ? gem.concat(groq) : groq.concat(gem)).concat(cf);
   const all = stack.map(x => x.m);
   const live = stack.filter(x => !rests(x.m));
   if (!live.length) return { out: null, busy: true, all: all, lastErr: "ai_busy" };
@@ -675,6 +684,19 @@ export default {
         return fixed;
       };
 
+      /* Words written down: on /answer the marking stack marks them - the
+         same marking a typed answer gets. */
+      const markWords = async text => {
+        if (!isAnswer || !text) return json({ text: text }, 200, head);
+        const mk = await markAnswer(env, ctx, Object.assign({}, body, { answer: text }), Math.min(22500, left()));
+        if (mk.out) return json(Object.assign({ text: text }, mk.out), 200, head);
+        // Written down but not marked: the words still reach the student, and
+        // the app learns the marking is busy (busy_for) instead of asking again
+        const out = { text: text, unmarked: true };
+        if (mk.busy) out.busy_for = busyFor(mk.all);
+        return json(out, 200, head);
+      };
+
       /* A Whisper writes the recording down (Groq's, or Workers AI's), then
          the marking stack marks the words - the same marking a typed answer
          gets. Returns the response, or null to try the next step. */
@@ -687,15 +709,7 @@ export default {
           if (r.quota) { rest(model, r.quota, env, ctx); continue; }
           if (!r.ok) { if (r.retry) continue; break; }
 
-          const text = await fixLetters(r.data.text);
-          if (!isAnswer || !text) return json({ text: text }, 200, head);
-          const mk = await markAnswer(env, ctx, Object.assign({}, body, { answer: text }), Math.min(22500, left()));
-          if (mk.out) return json(Object.assign({ text: text }, mk.out), 200, head);
-          // Written down but not marked: the words still reach the student, and
-          // the app learns the marking is busy (busy_for) instead of asking again
-          const out = { text: text, unmarked: true };
-          if (mk.busy) out.busy_for = busyFor(mk.all);
-          return json(out, 200, head);
+          return markWords(await fixLetters(r.data.text));
         }
         return null;
       };
@@ -709,7 +723,9 @@ export default {
          unless another step has written it down meanwhile. */
       let lastErr = "no_time", needsWav = false;
       const viaGemini = async () => {
-        const run = (m, cap) => isAnswer
+        // Gemma-only marking: Gemini only writes the words down
+        const marksItself = isAnswer && !ownOnly(env);
+        const run = (m, cap) => marksItself
           ? answerFromAudio(m, env.GEMINI_API_KEY, body, cap)
           : transcribe(m, env.GEMINI_API_KEY, body, cap);
         let r = null;
@@ -724,6 +740,7 @@ export default {
           if (r.ok || !r.retry) break;
         }
         if (r && r.ok && r.data) r.data.text = await fixLetters(r.data.text);
+        if (r && r.ok && !marksItself) return markWords(r.data.text);
         if (r && r.ok) return json(r.data, 200, head);
         if (r) lastErr = r.error;
         return null;
