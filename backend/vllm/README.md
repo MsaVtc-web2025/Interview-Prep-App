@@ -23,8 +23,10 @@ and no CORS setting to get right.
 ## 1. A new key, outside the unit file
 
 Do not reuse any key that has been pasted into a chat or document. Make a
-fresh one and keep it in a root-only file; vLLM reads `VLLM_API_KEY` from
-its environment, so the key never appears in `ps` output or the unit file.
+fresh one and keep it in a root-only file. systemd loads that file and puts
+the key into `--api-key ${VLLM_API_KEY}`, so the key is never written in the
+unit file or in git. Do not rely on vLLM picking the variable up by itself:
+on 2026-12-08 a server set up that way came up with NO key at all.
 
 ```bash
 sudo install -m 600 -o root -g root /dev/null /etc/vllm-gemma.env
@@ -49,6 +51,7 @@ EnvironmentFile=/etc/vllm-gemma.env
 Environment="HF_HOME=/mnt/vllm-server/llm-data/huggingface"
 Environment="PATH=/opt/vllm-env/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 ExecStart=/opt/vllm-env/venv/bin/vllm serve google/gemma-4-E4B-it \
+  --api-key ${VLLM_API_KEY} \
   --host 127.0.0.1 \
   --port 8000 \
   --quantization fp8 \
@@ -71,7 +74,7 @@ journalctl -u vllm-gemma -f          # wait for "Application startup complete"
 
 Differences from the draft that came with the server:
 
-- **No `--api-key` on the command line** - it comes from `/etc/vllm-gemma.env`.
+- **The key is `${VLLM_API_KEY}`, never written out** - systemd fills it in from `/etc/vllm-gemma.env`.
 - **No `--allowed-origins`** - only the Worker calls this server, never a browser.
 - **`--max-model-len 4096`**, not 2048. The app's marking prompt (question,
   model answer, key points, rubric, Gujarati/Hindi rules) plus up to 600
@@ -90,6 +93,7 @@ so port 8000 is free.
 ```bash
 source /etc/vllm-gemma.env   # as root, or paste the key
 curl -s http://127.0.0.1:8000/v1/models -H "Authorization: Bearer $VLLM_API_KEY"
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8000/v1/models   # must print 401, never 200
 ```
 
 It should list `google/gemma-4-E4B-it`.
