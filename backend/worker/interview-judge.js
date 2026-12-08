@@ -24,6 +24,7 @@
 import { accessOn, requireStudent, studentRoute, withinDailyLimit, countAiCall, keepAwake } from "./students.js";
 import { groqChatModels, groqSttModels, groqMark, groqTranscribe } from "./groq.js";
 import { cfChatModels, cfSttModels, cfMark, cfTranscribe } from "./workers-ai.js";
+import { vllmOn, vllmChatModels, vllmMark } from "./vllm.js";
 import { readAudioBody, base64Of } from "./audio.js";
 import { checkModels, weeklyBackup } from "./health.js";
 
@@ -225,8 +226,9 @@ async function failure(res) {
 }
 
 /* ---- The marking stack -------------------------------------------------
-   Groq's models first (groq.js), then Gemini's, then Workers AI's
-   (workers-ai.js) as the third pool. Every model gets one go - Gemini a
+   The institute's own vLLM server first when it is set up and up (vllm.js),
+   then Groq's models (groq.js), then Gemini's, then Workers AI's
+   (workers-ai.js) as the last pool. Every model gets one go - Gemini a
    second one on a 503, which is its capacity rather than its quota - and a
    used-up quota rests that model (above) so later requests skip it.
    Returns {out} with the marks, or {out: null, lastErr, busy} where busy
@@ -251,9 +253,10 @@ async function markAnswer(env, ctx, body, budgetMs) {
   const groq = groqChatModels(env).map(m => ({ via: "groq", m: m }));
   const gem = geminiModels(env).map(m => ({ via: "gemini", m: m }));
   const cf = cfChatModels(env).map(m => ({ via: "cf", m: m }));
-  // Gemini reads and writes Gujarati better; English and Hindi go to Groq
-  // first. Workers AI is the last pool for both.
-  const stack = (body.lang === "gu" ? gem.concat(groq) : groq.concat(gem)).concat(cf);
+  const own = vllmChatModels(env).map(m => ({ via: "vllm", m: m }));
+  // Our own server first: no quota. Then Gemini reads and writes Gujarati
+  // better; English and Hindi go to Groq first. Workers AI is the last pool.
+  const stack = own.concat(body.lang === "gu" ? gem.concat(groq) : groq.concat(gem)).concat(cf);
   const all = stack.map(x => x.m);
   const live = stack.filter(x => !rests(x.m));
   if (!live.length) return { out: null, busy: true, all: all, lastErr: "ai_busy" };
@@ -269,7 +272,9 @@ async function markAnswer(env, ctx, body, budgetMs) {
       const remain = left();
       if (remain < 1500) return { out: null, all: all, lastErr: lastErr };
       const started = Date.now();
-      const r = x.via === "groq"
+      const r = x.via === "vllm"
+        ? await vllmMark(env, x.m, prompt, Math.min(9000, remain))
+        : x.via === "groq"
         ? await groqMark(x.m, env.GROQ_API_KEY, prompt, Math.min(8000, remain))
         : x.via === "cf"
           ? await cfMark(env, x.m, prompt, Math.min(12000, remain))
@@ -619,7 +624,7 @@ export default {
     // Access codes and scores - students.js
     if (/\/(access|me|progress)$/.test(path)) return studentRoute(path, request, env, ctx, head, json);
 
-    if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.AI) return json({ error: "not_configured" }, 500, head);
+    if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.AI && !vllmOn(env)) return json({ error: "not_configured" }, 500, head);
 
     /* With Supabase set up, only a student with a valid access code gets AI
        marking or dictation - a shared link alone gets nothing from here. */
@@ -789,7 +794,7 @@ export default {
     if (event.cron === WEEKLY_CRON) {
       ctx.waitUntil(checkModels(env, {
         groq: groqChatModels(env).concat(groqSttModels(env)), gemini: geminiModels(env),
-        cf: cfChatModels(env), cfStt: cfSttModels(env)
+        cf: cfChatModels(env), cfStt: cfSttModels(env), vllm: vllmChatModels(env)
       }));
       if (accessOn(env)) ctx.waitUntil(weeklyBackup(env));
       return;

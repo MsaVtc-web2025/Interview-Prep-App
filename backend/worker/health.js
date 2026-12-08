@@ -20,6 +20,7 @@
 import { supa, sb, setStatus, accessOn } from "./students.js";
 import { groqModelIds } from "./groq.js";
 import { cfProbe } from "./workers-ai.js";
+import { vllmModelIds } from "./vllm.js";
 
 async function geminiModelIds(key) {
   const ids = [];
@@ -36,7 +37,7 @@ async function geminiModelIds(key) {
   return ids;
 }
 
-/* m: {groq: [...ids], gemini: [...], cf: [...], cfStt: [...]} */
+/* m: {groq: [...ids], gemini: [...], cf: [...], cfStt: [...], vllm: [...]} */
 export async function checkModels(env, m) {
   const out = { ok: [], missing: [], unchecked: [], errors: [] };
   const sort = (via, wanted, served) => wanted.forEach(id => (served.indexOf(id) >= 0 ? out.ok : out.missing).push(via + ": " + id));
@@ -48,6 +49,11 @@ export async function checkModels(env, m) {
   if (env.GEMINI_API_KEY && m.gemini.length) {
     try { sort("gemini", m.gemini, await geminiModelIds(env.GEMINI_API_KEY)); }
     catch (e) { out.errors.push("gemini: " + e.message); }
+  }
+  if (m.vllm && m.vllm.length) {
+    // The desktop may simply be off on a Monday morning: an error, not a missing model
+    try { sort("vllm", m.vllm, await vllmModelIds(env)); }
+    catch (e) { out.errors.push("vllm: " + (e.message || e)); }
   }
   for (const id of m.cf || []) {
     const r = await cfProbe(env, id);

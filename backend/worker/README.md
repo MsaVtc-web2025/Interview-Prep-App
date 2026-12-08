@@ -71,6 +71,24 @@ and writes Gujarati far better than Whisper and Llama (tried live,
 2026-11-01); Groq is its backup. English and Hindi go to Groq first. Workers
 AI is last for all three.
 
+## Our own server first: vLLM (Gemma 4)
+
+When the `VLLM_URL` and `VLLM_API_KEY` secrets are set, every answer is
+marked first by MSA-VTC's own Gemma 4 server (`vllm.js`) - no quota, no cost
+per call. Spoken answers are still written down by Whisper (vLLM runs
+text-only), then marked there. If the desktop is off, the tunnel is down or
+the GPU queue is full, the server rests for two minutes (20 seconds when it
+is only busy) and the pools below take over, so students never notice.
+
+```
+wrangler secret put VLLM_URL        # https://<tunnel hostname>, no /v1
+wrangler secret put VLLM_API_KEY    # the key in /etc/vllm-gemma.env
+wrangler secret put VLLM_MODEL      # optional; default google/gemma-4-E4B-it
+```
+
+Server setup (systemd unit, tunnel): [`../vllm/README.md`](../vllm/README.md).
+To switch it off: `wrangler secret delete VLLM_URL`.
+
 **Workers AI needs no key.** It runs on this Worker's own Cloudflare account
 (`[ai]` in `wrangler.toml`), with a daily free allowance counted in "neurons"
 (see Cloudflare's Workers AI pricing page for today's figure). When it is used
@@ -281,7 +299,7 @@ You should get back `classification`, six `scores`, `overall`, `missed` and
 | Response | Meaning |
 |---|---|
 | `403 bad_origin` | `ALLOWED_ORIGINS` is set and this origin is not in it |
-| `500 not_configured` | no Groq or Gemini key and no Workers AI binding |
+| `500 not_configured` | no vLLM, Groq or Gemini key and no Workers AI binding |
 | `502 upstream_400` | Gemini rejected the request — usually a bad or expired key |
 | `502 upstream_429` | Free-tier quota exhausted for now |
 | `502 unparsable` | The model returned prose instead of JSON |

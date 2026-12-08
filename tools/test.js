@@ -218,6 +218,38 @@ if (!process.argv.includes("--quick")) {
     }));
     check(legacy && legacy.bytes.length === 7 && legacy.lang === "en", "audio: the older base64 JSON upload still works");
     check(audio.toBase64(new Uint8Array([1, 2, 3, 250])) === btoa(String.fromCharCode(1, 2, 3, 250)), "audio: base64 matches btoa");
+
+    // vLLM (our own server): off without both secrets, then a stubbed fetch
+    const vllm = await import("../backend/worker/vllm.js");
+    check(vllm.vllmChatModels({ VLLM_URL: "https://llm.x" }).length === 0, "vllm: off without VLLM_API_KEY");
+    const venv = { VLLM_URL: "https://llm.x/v1/", VLLM_API_KEY: "k" };
+    check(vllm.vllmChatModels(venv)[0] === "google/gemma-4-E4B-it", "vllm: default model name");
+    const realFetch = globalThis.fetch;
+    const marks = { classification: "answered", scores: { communication: 7, sentences: 8, thought: 6, speechGrammar: 7, accuracy: 9, coherence: 7 }, overall: 7, missed: [], advice: "Good." };
+    let sent = null;
+    const reply = (status, content) => async (url, init) => {
+      sent = { url: url, init: init };
+      return new Response(JSON.stringify({ choices: [{ message: { content: content } }] }), { status: status });
+    };
+    try {
+      globalThis.fetch = reply(200, JSON.stringify(marks));
+      let r = await vllm.vllmMark(venv, "m", "prompt", 2000);
+      const req = JSON.parse(sent.init.body);
+      check(sent.url === "https://llm.x/v1/chat/completions" && sent.init.headers.Authorization === "Bearer k", "vllm: right address and key");
+      check(req.response_format && req.response_format.type === "json_schema", "vllm: asks for guided JSON");
+      check(r.ok && r.data.overall === 7, "vllm: a well-formed reply is accepted");
+      globalThis.fetch = reply(200, "```json\n" + JSON.stringify(marks) + "\n```");
+      r = await vllm.vllmMark(venv, "m", "prompt", 2000);
+      check(r.ok, "vllm: a fenced reply is still read");
+      globalThis.fetch = reply(530, "");
+      r = await vllm.vllmMark(venv, "m", "prompt", 2000);
+      check(!r.ok && r.quota && r.quota.retryS === 120, "vllm: desktop off rests the server for two minutes");
+      globalThis.fetch = async () => { throw new Error("refused"); };
+      r = await vllm.vllmMark(venv, "m", "prompt", 2000);
+      check(!r.ok && r.quota, "vllm: unreachable rests the server");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   } catch (e) {
     check(false, "worker modules load", e.stack || e.message);
   }

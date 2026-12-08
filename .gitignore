@@ -4,3 +4,6 @@ Thumbs.db
 
 # wrangler build cache and local account info
 .wrangler/
+
+# local Worker secrets for wrangler dev - never commit
+.dev.vars*
