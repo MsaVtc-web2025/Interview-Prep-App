@@ -144,3 +144,42 @@ must already be running the version that includes `vllm.js`.
   Worker is the only legitimate caller, so the limit can be generous.
 - Every request is logged by the Worker as `via: "vllm"` with its time in ms
   (Workers & Pages → interview-judge → Logs). No answer text is logged.
+
+## 6. Until there is a domain: a quick tunnel that restarts itself
+
+A quick tunnel (`cloudflared tunnel --url ...`) gets a NEW address every time
+it starts, so the Worker's `VLLM_URL` has to follow it. `quick-tunnel.sh`
+does both: starts the tunnel, waits until the new address answers (401 = vLLM
+is behind it), then sets `VLLM_URL` through Cloudflare's API.
+`vtc-quick-tunnel.service` runs it at boot and again whenever it stops.
+
+**a. A Cloudflare API token** (dashboard → My Profile → API Tokens → Create
+Token → Custom token): permission **Account → Workers Scripts → Edit**,
+account resources: only this account. Nothing else. Copy the token once.
+
+**b. On the desktop** (copy `quick-tunnel.sh` and `vtc-quick-tunnel.service`
+over first):
+
+```bash
+sudo install -m 600 -o root -g root /dev/null /etc/vtc-tunnel.env
+sudo tee /etc/vtc-tunnel.env > /dev/null << 'EOF2'
+CF_API_TOKEN=<the token from step a>
+CF_ACCOUNT_ID=<Account ID: dashboard -> Workers & Pages, right-hand side>
+EOF2
+
+sudo install -m 755 quick-tunnel.sh /usr/local/bin/vtc-quick-tunnel.sh
+sudo install -m 644 vtc-quick-tunnel.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now vtc-quick-tunnel
+journalctl -u vtc-quick-tunnel -f      # wait for "Worker interview-judge now uses https://..."
+```
+
+Stop any quick tunnel still running by hand (`tmux` or a terminal) first.
+
+**Check after a reboot:** `journalctl -u vtc-quick-tunnel | grep vtc-tunnel`
+shows each address and whether the Worker took it. "FAILED to update" means
+the token or account ID is wrong.
+
+**When the domain arrives:** `sudo systemctl disable --now vtc-quick-tunnel`,
+add the `llm` route to the named tunnel `vtc-llm`, and set `VLLM_URL` once.
+Delete the API token in the dashboard too.

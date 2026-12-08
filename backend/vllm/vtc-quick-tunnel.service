@@ -1,0 +1,14 @@
+[Unit]
+Description=MSA-VTC quick tunnel to vLLM, with the Worker's VLLM_URL kept up to date
+After=network-online.target vllm-gemma.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/vtc-tunnel.env
+ExecStart=/usr/local/bin/vtc-quick-tunnel.sh
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target
