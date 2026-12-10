@@ -791,6 +791,9 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
   border:0;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer
 }
 .chgo:active{background:rgba(47,95,224,.05)}
+/* No attempts left: the chapter cannot be started, only its report card opened */
+.chrow.spent .chgo{cursor:default;opacity:.55}
+.chrow.spent .chgo:active{background:transparent}
 .chgo .no{
   min-width:46px;height:38px;padding:0 6px;border-radius:12px;flex:none;
   background:var(--soft);color:var(--accent-d);font-weight:750;font-size:13.5px;
@@ -920,12 +923,11 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
 .rrow.wrong .rbadge{background:var(--lowtint);color:var(--low)}
 .rq{font-weight:650;font-size:15px;margin:8px 0 0;line-height:1.4}
 .rlab{font-size:11.5px;font-weight:700;color:var(--lab);margin-top:11px;letter-spacing:.2px}
-.rans,.rcor{margin:3px 0 0;font-size:14px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+.rans{margin:3px 0 0;font-size:14px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
 .rans.none{color:var(--faint);font-style:italic}
-.rcor{background:var(--goodtint);padding:8px 11px;border-radius:10px}
-.rrow ul{margin:4px 0 0;padding-inline-start:18px;font-size:14px}
-.rbook{margin-top:10px}
-.rbook summary{cursor:pointer;font-size:12.5px;font-weight:650;color:var(--accent-d)}
+/* The answer is never shown - the row sends the student to the book instead */
+.rbookgo{margin:10px 0 0;font-size:12.5px;font-weight:650;color:var(--accent-d)}
+.rbookgo::before{content:"\1F4D6\00A0"}
 /* Report card actions */
 .repacts{display:flex;gap:10px}
 .repacts .act{flex:1}

@@ -6,9 +6,14 @@
    happens once an answer is marked:
 
      right    -> a thumbs up on screen and "Correct!" spoken
-     partial  -> written and spoken feedback on what was missing
-     wrong    -> no answer yet; the book answer waits in the report card at
-                 the end, so the student tries every question first
+     partial  -> "Partly right", and a nudge to check the question in the book
+     wrong    -> a thumbs down, and the same nudge
+
+   The book answer is never shown - not after a question, not in multiple
+   choice (only the option the student ticked is coloured), not in the report
+   card at the end - and neither is what a partly right answer missed. The
+   point is that the student goes back to the book to find it. Each chapter
+   can be sat twice (see Attempts below).
 
    The books are Gujarati; each question also carries an English and a Hindi
    translation (en / hi), and the quiz is asked in the app's language. A
@@ -21,7 +26,8 @@
 
    Quiz answers stay out of the interview history: a book quiz is not an
    interview, and its marks would pull the interview averages around. They are
-   kept apart in state.quiz, one record per chapter (the latest attempt). */
+   kept apart in state.quiz, one record per chapter (the latest attempt);
+   the attempts spent are counted separately in state.quizTries. */
 "use strict";
 
 const Quiz = (function () {
@@ -180,11 +186,14 @@ const Quiz = (function () {
             esc(t("quiz.last", { p: r.pct })) + "</span>" +
             '<button class="mini" data-rep="' + esc(ch.id) + '">' + esc(t("quiz.viewReport")) + "</button></div>"
         : "";
-      return '<div class="chrow">' +
-        '<button class="chgo" data-ch="' + esc(ch.id) + '">' +
+      // A chapter with no attempts left cannot be started; its report card
+      // (the button beside it) still opens
+      const spent = triesLeft(c.id, ch.id) <= 0;
+      return '<div class="chrow' + (spent ? " spent" : "") + '">' +
+        '<button class="chgo" data-ch="' + esc(ch.id) + '"' + (spent ? " disabled" : "") + ">" +
           '<span class="no">' + esc(ch.no) + "</span>" +
           '<span class="tx"><span class="nm' + (chTitleIsGu(ch) ? " guscript" : "") + '">' + esc(chTitle(ch)) + "</span>" +
-          '<span class="mt">' + esc(t("tile.questions", { n: ch.qs.length })) + "</span></span>" +
+          '<span class="mt">' + esc(t("tile.questions", { n: ch.qs.length }) + " · " + triesLabel(c.id, ch.id)) + "</span></span>" +
           '<svg class="svi sm" aria-hidden="true"><use href="#i-next"/></svg>' +
         "</button>" + last + "</div>";
     }).join("");
@@ -199,11 +208,65 @@ const Quiz = (function () {
 
   /* ---------------- Running a chapter ---------------- */
 
-  /* Called by startChapterQuiz() in app.js, which then opens the run screen */
+  /* ---------------- Attempts ----------------
+
+     Each chapter can be sat MAX_TRIES times. The answers are never shown - the
+     student goes to the book for them - and without a limit a chapter could be
+     sat again and again until every answer was found by elimination.
+
+     An attempt is spent the moment the first question of a sitting is answered
+     or skipped, not when the sitting ends: the run lives only in memory, so
+     counting at the end would let a student close the app part way and sit the
+     chapter as often as they liked. Opening a chapter and backing out before
+     answering anything costs nothing.
+
+     The count is kept in state.quizTries, apart from the scores, so "Erase
+     everything" (which clears scores) does not hand the attempts back. Switching
+     to another student clears it - that is a different person. Counting began
+     at zero for everyone when the limit was introduced; the older `tries` on a
+     chapter's record is not used. */
+  const MAX_TRIES = 2;
+
+  function triesUsed(cid, chId) {
+    const m = state.quizTries && state.quizTries[cid];
+    return (m && m[chId]) || 0;
+  }
+
+  function triesLeft(cid, chId) { return Math.max(0, MAX_TRIES - triesUsed(cid, chId)); }
+
+  /* "2 attempts left", "1 attempt left", "No attempts left" */
+  function triesLabel(cid, chId) {
+    const n = triesLeft(cid, chId);
+    return n === 0 ? t("quiz.triesNone") : n === 1 ? t("quiz.triesLeft1") : t("quiz.triesLeftN", { n: n });
+  }
+
+  /* Spend this sitting's attempt - once, on its first answer or skip */
+  function charge() {
+    if (!run || run.charged) return;
+    run.charged = true;
+    if (!state.quizTries || typeof state.quizTries !== "object") state.quizTries = {};
+    const m = state.quizTries[run.cid] || (state.quizTries[run.cid] = {});
+    m[run.ch.id] = (m[run.ch.id] || 0) + 1;
+    save();
+  }
+
+  /* The sitting so far, on the phone. The run itself lives only in memory, so
+     without this a sitting cut off part way - Android closing the app in the
+     background, a phone call, a flat battery - would lose every answer while
+     its attempt stayed spent. finish() clears it; recover() turns one that was
+     never finished into the chapter's report card at the next start. */
+  function keep() {
+    if (!run || !run.charged) return;
+    state.quizRun = { cid: run.cid, chId: run.ch.id, entries: run.entries, ts: Date.now() };
+    save();
+  }
+
+  /* Called by startChapterQuiz() in app.js, which then opens the run screen.
+     Refuses a chapter with no attempts left, whichever way it was opened. */
   function begin(cid, chId) {
     const ch = findChapter(cid, chId);
-    if (!ch) return false;
-    run = { cid: cid, ch: ch, idx: -1, entries: [], done: false };
+    if (!ch || triesLeft(cid, chId) <= 0) return false;
+    run = { cid: cid, ch: ch, idx: -1, entries: [], done: false, charged: false };
     listCid = cid;
     lastMark = null;
     return true;
@@ -683,16 +746,20 @@ const Quiz = (function () {
   /* The latest answer to a question replaces any earlier one */
   function record(q, ans, r) {
     if (!on()) return;
+    charge();
     run.entries[q.i] = {
       i: q.i, q: q.q, ans: String(ans || "").slice(0, MAX_KEEP),
       v: r.v, fb: r.fb, miss: r.miss, ai: !!r.byAi
     };
+    keep();
   }
 
   /* A skipped question counts as not answered - unless it already was */
   function skip(q) {
     if (!on() || !q || run.entries[q.i]) return;
+    charge();
     run.entries[q.i] = { i: q.i, q: q.q, ans: "", v: "skip", fb: "", miss: [], ai: false };
+    keep();
   }
 
   /* ---------------- Showing the verdict ---------------- */
@@ -700,12 +767,6 @@ const Quiz = (function () {
   function verdict(cls, icon, head, sub) {
     return '<div class="qv ' + cls + '"><span class="ic" aria-hidden="true">' + icon + "</span>" +
       "<div><b>" + esc(head) + "</b><small>" + esc(sub) + "</small></div></div>";
-  }
-
-  function missList(miss) {
-    // The phrases come from whichever language's book answer was closest
-    return "<ul>" + miss.map(m =>
-      "<li" + (/[઀-૿]/.test(m) ? ' class="guscript"' : "") + ">" + esc(m) + "</li>").join("") + "</ul>";
   }
 
   let lastRetry = null;        // "Try AI again" for the result on screen
@@ -719,9 +780,9 @@ const Quiz = (function () {
     if (r.v === "right") {
       h = verdict("right", "👍", t("quiz.right"), t("quiz.rightD"));
     } else if (r.v === "partial") {
+      /* No list of what was missing, and no AI advice: both are made of the
+         book answer's own words. The student finds the rest in the book. */
       h = verdict("part", "📝", t("quiz.partial"), t("quiz.partialD"));
-      if (r.fb) h += '<div class="box adv"><b>' + esc(t("quiz.feedback")) + "</b>" + esc(r.fb) + "</div>";
-      if (r.miss.length) h += '<div class="box tip"><b>' + esc(t("quiz.missing")) + "</b>" + missList(r.miss) + "</div>";
     } else {
       h = verdict("wrong", "❌", t("quiz.wrong"), t("quiz.wrongD"));
     }
@@ -795,28 +856,15 @@ const Quiz = (function () {
     cheerTimer = setTimeout(() => { el.classList.remove("on"); el.hidden = true; }, 1700);
   }
 
-  /* Script a voice can read. English words inside Gujarati or Hindi go to
-     the English voice (speech.js), but a Hindi voice cannot read Gujarati
-     letters, nor an English one either Indian script. */
-  const FOREIGN = { en: /[ऀ-ॿ઀-૿]/, gu: /[ऀ-ॿ]/, hi: /[઀-૿]/ };
-
-  /* Spoken feedback in the app's language. A partly right answer gets the
-     judge's advice read out (it writes in the student's language); without
-     the judge the missing phrases come from the book answer the student was
-     closest to, and are read only when the voice can read that script. */
+  /* Spoken feedback in the app's language. Right and wrong are said by the
+     thumbs up and down alone; a partly right answer gets one short line, so
+     the student knows it was not simply wrong. Never what was missing - that
+     is the book's answer, and the student is sent to the book for it. */
   function speak(r) {
     const voice = LANG_VOICE[getLang()] || "en";
-    /* Right and wrong are said by the thumbs up and down alone - only a
-       partly right answer is spoken, because it says what is missing */
     if (r.v !== "partial" || !state.settings.speakFb || !Speech.hasVoice(voice)) { Avatar.setState("idle"); return Promise.resolve(); }
 
-    let msg = t(r.v === "right" ? "quiz.sayRight" : r.v === "partial" ? "quiz.sayPartial" : "quiz.sayWrong");
-    if (r.v === "partial") {
-      if (r.fb) msg += " " + r.fb;
-      else if (r.miss.length && !FOREIGN[voice].test(r.miss.join(" "))) {
-        msg += " " + t("quiz.missing") + " " + r.miss.join(". ");
-      }
-    }
+    const msg = t(r.v === "right" ? "quiz.sayRight" : r.v === "partial" ? "quiz.sayPartial" : "quiz.sayWrong");
     return Speech.speak(msg, { lang: voice, rate: state.settings.rate }).then(() => {
       if (phase === "feedback") Avatar.setState("idle");
     });
@@ -836,8 +884,9 @@ const Quiz = (function () {
   function finish() {
     if (!on()) return null;
     run.done = true;
+    delete state.quizRun;              // finished - nothing left to recover
     const list = run.entries.filter(Boolean);
-    if (!list.length) return null;
+    if (!list.length) { save(); return null; }
 
     const n = run.ch.qs.length;
     const cnt = { right: 0, partial: 0, wrong: 0, skip: 0 };
@@ -869,6 +918,27 @@ const Quiz = (function () {
     save();
     Access.flush();
     return { cid: run.cid, chId: run.ch.id };
+  }
+
+  /* Called once at startup (app.js). A sitting still saved by keep() was never
+     finished - the app was closed or killed part way - so finish it now: its
+     answers become the chapter's report card, exactly as leaving the quiz would
+     have made them. A book that cannot be loaded yet (offline, not cached)
+     leaves it saved for the next start. Resolves where the report card is, or
+     null. */
+  function recover() {
+    const k = state.quizRun;
+    if (!k || run) return Promise.resolve(null);
+    if (!k.cid || !k.chId || !Array.isArray(k.entries)) { delete state.quizRun; save(); return Promise.resolve(null); }
+    return needContent(k.cid).then(() => {
+      if (run || state.quizRun !== k) return null;
+      const ch = findChapter(k.cid, k.chId);
+      if (!ch) { delete state.quizRun; save(); return null; }       // the chapter left the book
+      run = { cid: k.cid, ch: ch, idx: -1, entries: k.entries, done: false, charged: true };
+      const done = finish();
+      run = null;
+      return done;
+    }, () => null);
   }
 
   /* ---------------- Report card ---------------- */
@@ -911,19 +981,19 @@ const Quiz = (function () {
           '<div class="' + k + '"><b>' + (r.cnt[k] || 0) + "</b>" + esc(t(VKEY[k])) + "</div>").join("") +
       "</div>" +
       '<div class="repmeta">' + esc(t("quiz.asked", { a: r.entries.length - (r.cnt.skip || 0), n: r.n })) +
-        (r.best > r.pct ? " · " + esc(t("quiz.best", { p: r.best })) : "") + "</div>" +
+        (r.best > r.pct ? " · " + esc(t("quiz.best", { p: r.best })) : "") +
+        " · " + esc(triesLabel(rep.cid, rep.chId)) + "</div>" +
       "</div>";
+    // "Try this chapter again" only while there is an attempt to try it with
+    $("btnRepAgain").hidden = triesLeft(rep.cid, rep.chId) <= 0;
 
     h += r.entries.map(e => {
-      // Look the book answer up by its question, so an edited bank never
-      // shows a report row against some other question's answer. Question
-      // and answer then show in the app's language now, whichever language
-      // the question was asked in.
+      // Look the question up in the book, so an edited bank never shows a
+      // row against some other question, and it shows in the app's language
+      // now, whichever language it was asked in.
       const b = bookQuestion(ch, e);
-      const bv = b ? version(b, getLang()) : { q: e.q, a: "", lang: "gu" };
+      const bv = b ? version(b, getLang()) : { q: e.q, lang: "gu" };
       const gu = bv.lang === "gu" ? " guscript" : "";
-      const book = bv.a;
-      const bookHtml = '<p class="rcor' + gu + '">' + esc(book) + "</p>";
       const v = BADGE[e.v] ? e.v : "wrong";
 
       let row = '<div class="card rrow ' + v + '">' +
@@ -933,16 +1003,10 @@ const Quiz = (function () {
         '<div class="rlab">' + esc(t("quiz.yourAns")) + "</div>" +
         (e.ans ? '<p class="rans">' + esc(e.ans) + "</p>" : '<p class="rans none">' + esc(t("quiz.noAns")) + "</p>");
 
-      if (v === "partial" && e.fb) row += '<div class="rlab">' + esc(t("quiz.feedback")) + '</div><p class="rans">' + esc(e.fb) + "</p>";
-      if (v === "partial" && e.miss && e.miss.length) row += '<div class="rlab">' + esc(t("quiz.missing")) + "</div>" + missList(e.miss);
-
-      // Right answers keep the book answer folded away - it is there to
-      // compare, not to read twice.
-      row += book
-        ? (v === "right"
-            ? '<details class="rbook"><summary>' + esc(t("quiz.bookAns")) + "</summary>" + bookHtml + "</details>"
-            : '<div class="rlab">' + esc(t("quiz.bookAns")) + "</div>" + bookHtml)
-        : "";
+      /* The book answer is never shown, not even here at the end, and neither
+         is what a partly right answer missed - both are the book's own words.
+         The student is sent to the book for every question not right. */
+      if (v !== "right") row += '<p class="rbookgo">' + esc(t("quiz.checkBook")) + "</p>";
       return row + "</div>";
     }).join("");
 
@@ -1058,9 +1122,11 @@ const Quiz = (function () {
     });
   }
 
-  /* Throw away an unfinished chapter - a mock interview is starting, and it
-     must not run as a quiz. */
-  function drop() { run = null; lastMark = null; }
+  /* Close an unfinished chapter without opening its report card - a mock
+     interview is starting, or the institute locked this phone. What was already
+     answered still goes to the report card: an attempt was spent on it, and
+     throwing the answers away would leave the attempt spent for nothing. */
+  function drop() { if (on()) finish(); run = null; lastMark = null; }
 
   function again() { if (rep) startChapterQuiz(rep.cid, rep.chId); }
   function backToChapters() { openChapters(rep ? rep.cid : listCid); }
@@ -1069,7 +1135,7 @@ const Quiz = (function () {
     on, begin, next, current, choices, progress, atLast, title,
     mark, record, skip, showResult, speak, relocalize, finish,
     renderTrades, openChapters, renderChapters, openReport, renderReport,
-    again, backToChapters, drop, chapterName, shareReport,
+    again, backToChapters, drop, chapterName, shareReport, triesLeft, MAX_TRIES, recover,
     // for tools/test.js - the offline checker, run headless over every book answer
     _test: { offline, versions, words }
   };

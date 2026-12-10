@@ -53,6 +53,17 @@ microphone works badly. Every finished chapter gives a report card, which the
 student can share as a picture (WhatsApp, a parent) with **Share my result**:
 the score and counts only, never the answers.
 
+**The quiz never shows the book's answer** - not after a question, not in the
+report card, and not what a partly right answer missed. Multiple choice colours
+only the option the student ticked. Every question not answered right sends the
+student to the book instead. **Each chapter can be sat twice** (`MAX_TRIES` in
+`quiz.js`): an attempt is spent on the first answer or skip of a sitting, so
+closing the app part way does not get a free retry, and "Erase everything" does
+not hand attempts back (switching student does, since it is a different person).
+The sitting is saved on the phone as it goes, so if the app is closed or killed
+part way its answers become the chapter's report card at the next start.
+The count lives on the phone, so clearing the browser's data would reset it.
+
 Chapters an instructor has **assigned** to the student's batch appear at the
 top of Practice, with the due date and whether the student has done them.
 Tapping one opens it.

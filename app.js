@@ -37,7 +37,7 @@ const CONSENT_VERSION = 1;
 
 /* quiz = Chapter Quiz results, apart from the interview history (see quiz.js).
    quizLog = finished chapter quizzes waiting to be sent to the institute (access.js). */
-let state = { settings: Object.assign({}, DEFAULTS), courses: {}, quiz: {}, quizLog: [], user: null };
+let state = { settings: Object.assign({}, DEFAULTS), courses: {}, quiz: {}, quizTries: {}, quizLog: [], user: null };
 
 function loadState() {
   try {
@@ -56,6 +56,10 @@ function loadState() {
         }
         state.courses = p.courses && typeof p.courses === "object" ? p.courses : {};
         state.quiz = p.quiz && typeof p.quiz === "object" ? p.quiz : {};
+        // Attempts spent per chapter (quiz.js) - started from zero for everyone
+        state.quizTries = p.quizTries && typeof p.quizTries === "object" ? p.quizTries : {};
+        // A chapter sitting cut off part way (quiz.js keep) - finished at startup
+        if (p.quizRun && typeof p.quizRun === "object") state.quizRun = p.quizRun;
         state.quizLog = Array.isArray(p.quizLog) ? p.quizLog : [];
         state.user = (p.user && typeof p.user === "object") ? p.user : null;
         return;
@@ -244,13 +248,19 @@ function paintAssignments() {
     const c = getCourse(a.course);
     const last = state.quiz && state.quiz[a.course] && state.quiz[a.course][a.chapter];
     const done = !!(last && last.ts >= (a.at || 0));
-    const late = !done && a.due && a.due < today;
+    /* Both attempts used: it can no longer be sat. Say so rather than show a
+       "to do" that only answers with a refusal - and tapping it opens the
+       report card instead, when there is one. */
+    const spent = Quiz.triesLeft(a.course, a.chapter) <= 0;
+    const late = !done && !spent && a.due && a.due < today;
     const status = done ? '<span class="astate done">' + esc(t("assign.done", { p: last.pct })) + "</span>"
+      : spent ? '<span class="astate">' + esc(t("quiz.triesNone")) + "</span>"
       : late ? '<span class="astate late">' + esc(t("assign.late")) + "</span>"
       : '<span class="astate">' + esc(t("assign.todo")) + "</span>";
     const name = Quiz.chapterName(a.course, a.chapter) || a.title || a.chapter;
     const when = a.due ? t(late ? "assign.wasDue" : "assign.due", { date: dueLabel(a.due) }) : "";
-    return '<div class="chrow"><button class="chgo" data-a="' + i + '">' +
+    const dead = spent && !last;          // nothing to sit and no report to open
+    return '<div class="chrow' + (dead ? " spent" : "") + '"><button class="chgo" data-a="' + i + '"' + (dead ? " disabled" : "") + ">" +
       '<span class="no">' + esc(a.no || c.icon) + "</span>" +
       '<span class="tx"><span class="nm">' + esc(name) + "</span>" +
       '<span class="mt">' + esc([tCourse(c, "name"), when].filter(Boolean).join(" · ")) + "</span>" +
@@ -261,7 +271,10 @@ function paintAssignments() {
   Array.prototype.forEach.call(box.querySelectorAll("[data-a]"), b => {
     b.addEventListener("click", () => {
       const a = list[+b.getAttribute("data-a")];
-      if (a) startChapterQuiz(a.course, a.chapter);
+      if (!a) return;
+      const rec = state.quiz && state.quiz[a.course] && state.quiz[a.course][a.chapter];
+      if (Quiz.triesLeft(a.course, a.chapter) <= 0 && rec) Quiz.openReport(a.course, a.chapter);
+      else startChapterQuiz(a.course, a.chapter);
     });
   });
 }
@@ -440,6 +453,9 @@ function relocalize() {
       $("qcat").textContent = catLabel(current);
       paintQuestionText();
       paintAnswerLabels();
+      // The four options too, or they stay in the old language beside the new
+      // question. Not once one is picked: that would wipe its colour.
+      if (Quiz.on() && phase !== "feedback" && phase !== "scoring") paintMcq();
     }
     renderProgress();
     if (lastResult) showResult(lastResult);
@@ -738,10 +754,12 @@ function chooseMcq(i) {
   if (!list || !list[i] || phase === "feedback" || phase === "scoring") return;
   Speech.cancelSpeech();
   const q = current, pick = list[i];
+  /* Only the option the student ticked is coloured - green if right, red if
+     wrong. A wrong pick does not light up the right one: the student finds
+     that in the book. */
   Array.prototype.forEach.call(box.children, (b, j) => {
     b.disabled = true;
-    if (list[j].right) b.classList.add("right");
-    else if (j === i) b.classList.add("wrong");
+    if (j === i) b.classList.add(pick.right ? "right" : "wrong");
   });
   const r = { v: pick.right ? "right" : "wrong", miss: [], fb: "", byAi: false };
   Quiz.record(q, pick.full, r);
@@ -755,6 +773,9 @@ function chooseMcq(i) {
 function startChapterQuiz(cid, chId) {
   const c = getCourse(cid);
   if (!c) return;
+  // Every way into a chapter comes through here - the list, the report card,
+  // an assignment - so this is where a used-up chapter is turned away
+  if (Quiz.triesLeft(cid, chId) <= 0) { toast(t("quiz.noTries", { n: Quiz.MAX_TRIES })); return; }
   Speech.prime();                 // a user tap - TTS has to be woken right here
   const go = () => {
     if (!Quiz.begin(cid, chId)) return;
@@ -1872,6 +1893,8 @@ function switchStudent() {
     Access.signOut(true);
     state.courses = {};
     state.quiz = {};
+    state.quizTries = {};        // a different student - their own attempts
+    delete state.quizRun;
     state.quizLog = [];
     state.user = null;
     delete state.settings.consentVer;      // the next student makes their own choice
@@ -2083,6 +2106,8 @@ $("btnReset").addEventListener("click", () => {
 function eraseEverything() {
   state.courses = {};
   state.quiz = {};
+  // state.quizTries stays: erasing scores must not hand back chapter attempts
+  delete state.quizRun;
   save();
   // Only pull a new question if practice is running - not on the briefing screen
   if (course && !$("scRun").hidden) { renderProgress(); pickQuestion(false); }
@@ -2371,6 +2396,10 @@ function boot(lang) {
     openAccess("");
     Access.probe().then(open => { if (open && curScreen === "access") firstScreen(); });
   } else firstScreen();
+
+  // A chapter quiz the app was closed in the middle of: its answers become the
+  // chapter's report card now, since the attempt was spent on them
+  Quiz.recover().then(done => { if (done) toast(t("quiz.recovered")); });
 
   /* Not right at startup but slightly after, so the first screen paints first:
      ask the institute whether this phone is still allowed, and send it the
