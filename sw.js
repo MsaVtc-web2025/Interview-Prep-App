@@ -4,7 +4,7 @@
    app loads, and CACHE is a hash of their contents, so any change anywhere
    gives a new version and installed phones pick it up. After changing any
    file, run `node tools/build.js` (CI fails if you forget). */
-const CACHE = "interview-practice-ae2fb4c281";
+const CACHE = "interview-practice-ea94b0fa8f";
 
 const ASSETS = [
   "./",
@@ -38,6 +38,8 @@ const ASSETS = [
   "./mcq-automotive.js",
   "./chapters-cnc.js",
   "./mcq-cnc.js",
+  "./chapters-computer.js",
+  "./mcq-computer.js",
   "./chapters-electrician.js",
   "./mcq-electrician.js",
   "./chapters-evehicle.js",
