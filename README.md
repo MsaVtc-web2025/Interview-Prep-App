@@ -144,11 +144,14 @@ for each language.
 - **Listening** needs internet on every path: the phone's own recognition is
   Google's, and AI marking records and uploads. With no internet, students
   type, and marking still works.
-- **A student answering in Gujarati or Hindi** is marked on what they said,
-  not on their English, except on the two self-presentation questions a real
-  interviewer insists on hearing in English. With AI off, an answer in their
-  own language cannot be marked offline, and the app says so rather than
-  showing a meaningless number.
+- **In Gujarati or Hindi mode the student is never told to use English** -
+  not on screen, not in the spoken feedback, not by the AI, and not on the
+  self-introduction either. Every question is shown in their language (and
+  read aloud in it when the phone has that voice), and they are marked on what
+  they said in whatever language they said it. The rule lives in one place,
+  `qNeedsEnglish()` in `app.js`: English is required only in English mode. With
+  AI off, an answer in their own language cannot be marked offline, and the app
+  says so rather than showing a meaningless number.
 - **The free AI pools run out** on a heavy day. The app then says "AI busy",
   marks on the phone, and tries again later. Nobody is blocked.
 - **The phone's back button** moves within the app; on the three tabs it takes
@@ -312,7 +315,6 @@ after the last question:
   gu: "Model answer and explanation, in Gujarati.",
   en: "Sample answer in English.",
   tip: "A specific hint, in Gujarati.",
-  needsEnglish: false,              // true only where an interviewer insists on English
   i18n: {
     gu: { q: "..." },                                   // the question in Gujarati
     hi: { q: "...", gu: "explanation", tip: "hint" },   // and in Hindi

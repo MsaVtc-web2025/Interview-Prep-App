@@ -13,7 +13,7 @@
    question at the end of that course's bank (questions.js for "interview",
    bank-<course>.js otherwise). Existing questions are never changed here;
    ids must be new.
-     course, id, cat, q, kw, must, gu, en, tip, needs_english,
+     course, id, cat, q, kw, must, gu, en, tip,
      q_gu, q_hi, gu_en, tip_en, gu_hi, tip_hi, cat_en, cat_hi, must_en, must_hi
      kw    key points, ";" between points, "|" between words for one point:
            door|guard; coolant|oil
@@ -22,6 +22,9 @@
            must_en / must_hi give the label's English and Hindi, same order,
            for a label the app does not know yet (i18n-content.js)
      cat_en / cat_hi the same for a new category
+     (There is no needs_english column any more: whether an answer must be in
+     English follows the app's language - English mode only - not the question.
+     A sheet that still has one gets a warning, and the column is ignored.)
 
    A CHAPTER QUIZ BOOK - a sheet with a `chapter_no` column. The whole book is
    written as chapters-<course>.js, with mcq-<course>.js when wrong options
@@ -114,6 +117,9 @@ function interviewRows(sheet, rows) {
     [["q_gu", r.q_gu], ["gu", r.gu], ["tip", r.tip], ["q_hi", r.q_hi], ["gu_hi", r.gu_hi], ["tip_hi", r.tip_hi]]
       .forEach(([k, v]) => checkWords(at + " " + k, v));
     ["q_gu", "q_hi", "gu_en", "tip_en", "gu_hi", "tip_hi"].forEach(k => { if (!r[k]) warn(at, "no " + k + " - shown in Gujarati or English until it is added"); });
+    if (/^(yes|true|1|y)$/i.test(r.needs_english || "")) {
+      warn(at, "needs_english is no longer used - English is asked for in English mode only, on every question; ignored");
+    }
 
     const i18n = {};
     if (r.q_gu) i18n.gu = { q: r.q_gu };
@@ -129,8 +135,7 @@ function interviewRows(sheet, rows) {
     }
     lines.push("  kw: " + js(kw) + ",");
     if (must.length) lines.push("  must: [" + must.map(m => "{ kw: " + js(m.kw) + ", gu: " + js(m.gu) + " }").join(", ") + "],");
-    lines.push("  gu: " + js(r.gu) + ",", "  en: " + js(r.en) + ",", "  tip: " + js(r.tip) + (/^(yes|true|1|y)$/i.test(r.needs_english || "") ? "," : ""));
-    if (/^(yes|true|1|y)$/i.test(r.needs_english || "")) lines.push("  needsEnglish: true");
+    lines.push("  gu: " + js(r.gu) + ",", "  en: " + js(r.en) + ",", "  tip: " + js(r.tip));
     lines.push("}");
     (byCourse[c.id] = byCourse[c.id] || []).push({ id: id, text: lines.join("\n") });
   });

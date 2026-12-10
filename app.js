@@ -385,13 +385,19 @@ function spokenQuestionLang() {
 
 /* Does this question have to be answered in English?
 
-   In English mode everything does - that is what the student chose. In Gujarati
-   or Hindi they chose that because their English is weak, so only the questions
-   explicitly flagged (the self-introduction ones) ask for it; on the rest they
-   answer in their own words and are marked on what they said. */
+   Only in English mode, where English is what the student chose to practise.
+   A student who set the app to Gujarati or Hindi did so because their English
+   is weak, and is never told to switch - not on the self-introduction either.
+   Every question there is asked in their language and marked on what they said,
+   in whatever language they said it.
+
+   Everything that tells the student which language to answer in reads this one
+   answer: the answer box label, the "Listening..." line, the offline marking,
+   and the AI's instructions (sent as needsEnglish, for typed and spoken answers
+   alike). Change the rule here and all of them follow. */
 function qNeedsEnglish(q) {
   if (q && q.quiz) return false;           // a book quiz checks knowledge, not English
-  return getLang() === "en" || !!(q && q.needsEnglish);
+  return getLang() === "en";
 }
 
 /* Is this question's explanation untranslated? (then we tell the student) */
@@ -653,10 +659,14 @@ function renderBrief() {
   $("briefName").textContent = tCourse(course, "name");
   // Roughly a minute and a half per question - being asked, answering, reading feedback
   $("briefMeta").textContent = t("brief.meta", { n: n, m: Math.round(n * 1.5) });
-  /* "Answer in English" is the wrong instruction in Gujarati or Hindi. There the
-     student answers in whatever they think in on every question but the flagged
-     self-presentation ones, and those say so themselves when they come up. */
-  $("briefI2").textContent = t(getLang() === "en" ? "brief.i2" : "brief.i2Free");
+  /* Say what will actually happen. In English mode: asked in English, answer in
+     English. In Gujarati or Hindi every question is shown in that language and
+     answered in the student's own words - and it is read aloud in that language
+     only if the phone has a voice for it (spokenQuestionLang falls back to
+     English otherwise), so the promise depends on the voice. */
+  const ownLang = getLang() !== "en";
+  $("briefI2").textContent = t(!ownLang ? "brief.i2"
+    : Speech.hasVoice(getLang()) ? "brief.i2Free" : "brief.i2NoVoice");
   $("briefI3").textContent = t("brief.i3", { n: n });
 }
 
@@ -1615,7 +1625,10 @@ function showResult(r, onRetry) {
     (getLang() === "en" ? "" :
       (qIsGuOnly(current) ? '<span class="enlab" style="margin-top:0">' + esc(t("res.modelGuOnly")) + "</span>" : "") +
       '<p class="gu' + (qIsGuOnly(current) ? " guscript" : "") + '">' + esc(qField(current, "gu")) + "</p>") +
-    '<span class="enlab">' + esc(t("res.modelEn")) + "</span>" +
+    /* "Say it in English like this" is an instruction, and in Gujarati or Hindi
+       mode the student is never told to answer in English. The English answer
+       is still worth seeing there, as a reference, so only the label changes. */
+    '<span class="enlab">' + esc(t(getLang() === "en" ? "res.modelEn" : "res.modelEnRef")) + "</span>" +
     '<p class="en" id="modelEn">' + esc(current.en) + "</p>" +
     '<div class="row" style="margin-top:10px;justify-content:flex-start">' +
     '<button class="mini" id="btnHear">' + esc(t("btn.hearModel")) + "</button></div></details>";
@@ -2322,11 +2335,16 @@ document.addEventListener("visibilitychange", () => {
 loadState();
 // The voice an instructor picked in Profile, per language ("" = automatic)
 Speech.setChooser(lang => (state.settings.voices && state.settings.voices[lang]) || "");
-/* Phones list their voices late. Repaint the voice picker when they arrive,
-   if Profile is open. */
+/* Phones list their voices late. Repaint what depends on them when they
+   arrive: the voice picker, if Profile is open, and the briefing - which says
+   whether the question will be read aloud in the student's language, and
+   would otherwise go on saying it will only be shown. */
 if (window.speechSynthesis && window.speechSynthesis.addEventListener) {
   window.speechSynthesis.addEventListener("voiceschanged", () => {
-    setTimeout(() => { if (curScreen === "profile") paintSettings(); }, 0);
+    setTimeout(() => {
+      if (curScreen === "profile") paintSettings();
+      renderBriefIfOpen();
+    }, 0);
   });
 }
 

@@ -36,10 +36,17 @@ const Judge = (function () {
 
   const TIMEOUT_MS = 25000;              // no reply within this time -> use the offline score
   const MAX_ANSWER = 4000;               // do not send text longer than this
-  /* v2: v1 was filled while every question was sent as needing English, so its
-     advice tells Gujarati and Hindi students to speak English. Start it again. */
-  const CACHE_KEY = "interview_judge_cache_v2";
+  /* v3: v2 holds marks for the self-introduction and "About Me" questions made
+     while those two demanded English in every language, so in Gujarati or Hindi
+     its advice tells the student to answer in English - and the same answer
+     would replay it from here. (v2 itself replaced v1 for the same reason, when
+     no question sent the flag at all.) Start again, and drop the old caches
+     rather than leave them filling the phone's storage. */
+  const CACHE_KEY = "interview_judge_cache_v3";
   const CACHE_MAX = 150;                 // keep this many results, then drop the oldest
+  try {
+    ["interview_judge_cache_v1", "interview_judge_cache_v2"].forEach(k => localStorage.removeItem(k));
+  } catch (e) {}
 
   const CRIT_KEYS = ["communication", "sentences", "thought", "speechGrammar", "accuracy", "coherence"];
 
