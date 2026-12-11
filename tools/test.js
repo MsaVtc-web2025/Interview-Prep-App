@@ -51,6 +51,53 @@ section("Spoken text");
   });
 }
 
+/* ---------------- Practice streak ---------------- */
+
+section("Streak");
+{
+  const at = (y, m, d, h) => new Date(y, m - 1, d, h == null ? 12 : h).getTime();
+  const hist = [{ ts: at(2026, 11, 2), secs: 90 }, { ts: at(2026, 11, 2, 18), secs: 30 }];
+  const sb = sandbox(["streak.js"], { allHistory: () => hist, Stats: { MAX_SECS: 600 }, save() {} });
+  const S = sb.run("Streak");
+  const st = sb.ctx.state;
+  st.quiz = { cnc: { ch1: { ts: at(2026, 11, 3), entries: [{ v: "right" }, { v: "skip" }, { v: "wrong" }] } } };
+  const days = list => { st.streak = { v: 1, d: {} }; list.forEach(k => { st.streak.d[k] = { a: 1 }; }); };
+  const FRI = at(2026, 12, 11);      // a Friday; that week starts Monday 7 Dec
+
+  // Seeded once from what is already on the phone
+  st.streak = undefined;
+  let s = S.summary(FRI);
+  check(s.practised === 2 && s.answers === 4 && s.quizzes === 1 && s.minutes === 2,
+    "first run counts the answers and chapter quizzes already saved", JSON.stringify(s));
+
+  days(["2026-12-08", "2026-12-09", "2026-12-10"]);
+  s = S.summary(FRI);
+  check(s.days === 3 && !s.doneToday, "today still open: the streak runs to yesterday", JSON.stringify(s));
+  days(["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]);
+  check(S.summary(FRI).days === 4 && S.summary(FRI).doneToday, "practised today: today counts");
+  days(["2026-12-08", "2026-12-09"]);
+  check(S.summary(FRI).days === 0, "a missed day ends the streak");
+  days(["2026-11-28", "2026-11-29", "2026-11-30", "2026-12-01", "2026-12-02", "2026-12-10", "2026-12-11"]);
+  s = S.summary(FRI);
+  check(s.longest === 5 && s.days === 2, "longest streak crosses a month end", JSON.stringify(s));
+  days(["2026-11-24", "2026-12-03", "2026-12-07"]);
+  check(S.summary(FRI).weeks === 3, "three weeks in a row with practice");
+  days(["2026-11-24", "2026-12-03"]);
+  check(S.summary(FRI).weeks === 2, "this week still open: the week streak runs to last week");
+  days(["2026-11-17", "2026-12-03"]);
+  check(S.summary(FRI).weeks === 1, "a week with no practice ends the week streak");
+  s = S.summary(FRI);
+  check(s.week.length === 7 && s.week[0].dow === 0 && s.week[4].today && s.week[5].future && s.week[3].done === false,
+    "this week runs Monday to Sunday, today is Friday");
+
+  st.streak.seen = "2026-12-11";
+  S.clear();
+  check(!Object.keys(st.streak.d).length && st.streak.seen === "2026-12-11", "erasing keeps the day the card was shown");
+  S.mark("c", 45);
+  const k = S.keyOf(Date.now());
+  check(st.streak.d[k].c === 1 && st.streak.d[k].s === 45, "an answer marks today, with its time");
+}
+
 /* ---------------- 2. Interface text in three languages ---------------- */
 
 section("Interface text");
@@ -74,7 +121,7 @@ const STR = lang.run("STRINGS");
   // Every key the page or the scripts name literally exists
   const html = read("index.html");
   const htmlKeys = Array.from(html.matchAll(/data-i18n(?:-ph|-aria)?="([^"]+)"/g), m => m[1]);
-  const js = ["app.js", "quiz.js", "stats.js", "scoring.js", "judge.js", "access.js"].map(read).join("\n");
+  const js = ["app.js", "quiz.js", "stats.js", "streak.js", "scoring.js", "judge.js", "access.js"].map(read).join("\n");
   // Only a complete key: one followed by `+` ("ai.chip" + state) is built at run time
   const jsKeys = Array.from(js.matchAll(/\bt(?:In\([^,]+,)?\(\s*"([a-zA-Z][\w.]*\.[\w.]+)"\s*[,)]/g), m => m[1]);
   const unknown = [...new Set(htmlKeys.concat(jsKeys))].filter(k => !(k in STR.en));

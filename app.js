@@ -61,6 +61,8 @@ function loadState() {
         // A chapter sitting cut off part way (quiz.js keep) - finished at startup
         if (p.quizRun && typeof p.quizRun === "object") state.quizRun = p.quizRun;
         state.quizLog = Array.isArray(p.quizLog) ? p.quizLog : [];
+        // The days practised - the streak (streak.js)
+        if (p.streak && typeof p.streak === "object") state.streak = p.streak;
         state.user = (p.user && typeof p.user === "object") ? p.user : null;
         return;
       }
@@ -190,6 +192,7 @@ function renderDash() {
 function renderStats() {
   const fn = firstName();
   $("statsHeading").textContent = fn ? t("home.hello", { name: fn }) : t("stats.title");
+  Streak.renderCard($("streakCard"));
   Stats.render($("statsBody"), () => show("practice"));
 }
 
@@ -441,6 +444,7 @@ function relocalize() {
   applyI18n();
   paintLang();
   renderDash();
+  Streak.relocalize();
   if (course) {
     renderBrief();
     paintRunHead();
@@ -563,6 +567,8 @@ function armBack() {
 }
 
 window.addEventListener("popstate", () => {
+  // The daily streak card is open: back closes it, like its Continue button
+  if (Streak.isOpen()) { closeStreak(); return; }
   const up = BACK_TO[curScreen];
   if (up) { up(); return; }          // up() -> show() -> armBack() pushes it again
   // A root screen - we do not push again, so the next back press exits the app
@@ -762,6 +768,7 @@ function chooseMcq(i) {
     if (j === i) b.classList.add(pick.right ? "right" : "wrong");
   });
   const r = { v: pick.right ? "right" : "wrong", miss: [], fb: "", byAi: false };
+  streakQuiz(q);
   Quiz.record(q, pick.full, r);
   Quiz.showResult(r);
   setPhase("feedback");
@@ -1411,6 +1418,7 @@ function submit(text, judged) {
           q: q.q, cat: q.cat, answer: ans, secs: secs
         }, fields);
         bucket(c.id).history.push(entry);
+        Streak.mark("a", secs);        // today counts towards the streak
         trimAnswerText(KEEP_TEXT);
       }
       save();
@@ -1503,6 +1511,15 @@ function aiDown(retry) {
   revealResult();
 }
 
+/* A chapter-quiz answer counts towards the streak once - asking the AI
+   again for the same answer does not count it twice */
+const streakCounted = new WeakSet();
+function streakQuiz(q) {
+  if (!q || streakCounted.has(q)) return;
+  streakCounted.add(q);
+  Streak.mark("c", qClockSecs());
+}
+
 /* A chapter quiz answer - marked against the book answer, and kept out of the
    interview history. With the AI on the student waits for its verdict, the
    same as in the interview. */
@@ -1512,6 +1529,7 @@ function markQuiz(ans, judged) {
   Quiz.mark(ans, q, judged).then(r => {
     stopAiWaiting();
     if (!Quiz.on() || current !== q) return;   // skipped or left meanwhile
+    streakQuiz(q);
     Quiz.record(q, ans, r);
     // The AI did not answer: the word-match verdict shows, with a retry
     Quiz.showResult(r, false, r.aiFailed ? () => {
@@ -1904,6 +1922,7 @@ function switchStudent() {
     state.courses = {};
     state.quiz = {};
     state.quizTries = {};        // a different student - their own attempts
+    Streak.clear();              // and their own streak
     delete state.quizRun;
     state.quizLog = [];
     state.user = null;
@@ -2117,6 +2136,7 @@ function eraseEverything() {
   state.courses = {};
   state.quiz = {};
   // state.quizTries stays: erasing scores must not hand back chapter attempts
+  Streak.clear();
   delete state.quizRun;
   save();
   // Only pull a new question if practice is running - not on the briefing screen
@@ -2356,6 +2376,8 @@ document.addEventListener("visibilitychange", () => {
     micCutWhileHidden = phase === "listening";
     Speech.stopAll();
     if (phase === "listening" || phase === "asking") setPhase("ready");
+  } else if (TABS.indexOf(curScreen) >= 0) {
+    greetStreak();               // a new day since the app was last looked at
   } else if (!$("scRun").hidden) {
     qClockResume();
     if (micCutWhileHidden) {
@@ -2389,8 +2411,22 @@ if (window.speechSynthesis && window.speechSynthesis.addEventListener) {
 /* Where the app opens - also once the Worker says codes are not in use yet */
 function firstScreen() {
   if (!state.user) show("splash");
-  else show(allHistory().length ? "stats" : "practice");
+  else show(allHistory().length || Streak.summary().any ? "stats" : "practice");
+  greetStreak();
 }
+
+/* The daily streak card - once a day, the first time the app opens on one of
+   the three tabs. Also when a phone left open overnight is picked up again. */
+function greetStreak() {
+  if (TABS.indexOf(curScreen) < 0) return;
+  Streak.greet();
+}
+
+function closeStreak() {
+  Streak.close();
+  if (curScreen === "stats") renderStats();
+}
+$("btnStreakGo").addEventListener("click", closeStreak);
 
 /* Every screen starts hidden, so nothing shows until the chosen language's
    text is in (i18n.js loadLang - from the cache, a few milliseconds). */

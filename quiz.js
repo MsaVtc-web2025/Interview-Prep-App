@@ -901,6 +901,7 @@ const Quiz = (function () {
       tries: ((old && old.tries) || (old ? 1 : 0)) + 1,
       entries: list
     };
+    Streak.mark("q");                  // a chapter finished - the home card counts it
 
     /* The attempt for the institute, sent by access.js - counts only, no
        answers. Stamped with the student who did it. */

@@ -970,6 +970,96 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
 .repacts{display:flex;gap:10px}
 .repacts .act{flex:1}
 
+
+/* ---------- Streak (streak.js) ----------
+   Two looks, each taken from its own reference design: the home card in
+   coral, the daily card in amber. The numbers' dark is the designs' own. */
+.stkcard{
+  position:relative;text-align:center;padding:22px 16px 0;margin:6px 0 22px;overflow:hidden;
+  border-radius:var(--rl);border:1px solid var(--cardline);box-shadow:var(--shc);
+  background-color:#fff;
+  background-image:radial-gradient(rgba(20,30,60,.075) 1px,transparent 1.2px);
+  background-size:14px 14px
+}
+.stkhalo{
+  width:168px;height:168px;margin:0 auto -34px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 50% 45%,#fff 0,#fff 58%,#fbfbfc 100%);
+  border:1px solid #ececef;box-shadow:0 10px 28px rgba(30,40,60,.06)
+}
+.stkhalo .stkfl{width:74px;height:74px;margin-top:-10px;filter:drop-shadow(0 8px 12px rgba(240,128,90,.35));
+  animation:stkpop .6s cubic-bezier(.2,1.4,.4,1)}
+.stknum{position:relative;font-size:92px;font-weight:900;line-height:.9;letter-spacing:-3px;
+  color:#22252d;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,Arial,sans-serif;
+  text-shadow:0 6px 14px rgba(34,37,45,.18)}
+.stkt{margin:12px 0 0;font-size:27px;font-weight:800;color:#121417;letter-spacing:-.4px;line-height:1.15}
+.stks{margin:6px 0 0;font-size:15px;color:#3b3f46;line-height:1.35}
+.stkweek{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:22px 0 0}
+.stkd{display:flex;flex-direction:column;align-items:center;gap:9px}
+.stkd em{font-style:normal;font-size:12.5px;font-weight:600;color:#7b8087;line-height:1}
+.stkd span{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:15.5px;font-weight:650;color:#17191d}
+.stkd.done span{background:linear-gradient(180deg,#fca974 0%,#f68b61 70%,#f2805c 100%);color:#fff;
+  box-shadow:0 4px 10px rgba(240,128,90,.32)}
+.stkd.done .svi{width:17px;height:17px;stroke-width:3;color:#fff}
+.stkd.today em{color:#121417;font-weight:800}
+.stkd.today span{font-weight:800}
+.stkd.missed span{color:#b9bec5}
+.stkstats{margin:24px -16px 0;background:#f2f5f9;border-top:1px solid #e9edf2;padding:12px 10px 12px;
+  border-radius:var(--rl) var(--rl) 0 0}
+.stkstats p{margin:0 0 10px;font-size:14px;font-weight:600;color:#5c6168}
+.stkgrid{display:grid;grid-template-columns:repeat(4,1fr);background:#fff;border-radius:16px;
+  border:1px solid #e9edf2;padding:12px 4px}
+.stkgrid div{min-width:0;display:flex;flex-direction:column;gap:4px}
+.stkgrid div+div{border-left:1px solid #eef1f5}
+.stkgrid i{font-style:normal;font-size:12.5px;color:#6b7078;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stkgrid b{font-size:20px;font-weight:800;color:#17191d}
+/* Only movement, never opacity: a paused page must still show the card whole */
+@keyframes stkpop{0%{transform:scale(.6)}100%{transform:scale(1)}}
+@keyframes stkup{0%{transform:translateY(24px)}100%{transform:none}}
+
+/* The daily card - full screen, warm white, the flame glowing at the top */
+.stkdaily{
+  position:fixed;inset:0;z-index:96;display:flex;align-items:stretch;justify-content:center;
+  background:rgba(16,26,51,.35)
+}
+body.stkopen{overflow:hidden}
+.stkdbox{
+  width:100%;max-width:460px;display:flex;flex-direction:column;justify-content:space-between;
+  background:radial-gradient(120% 50% at 50% 0%,#fff3e3 0%,#fffaf3 38%,#fffdfc 70%);
+  padding:max(28px,env(safe-area-inset-top)) 22px max(22px,env(safe-area-inset-bottom));
+  animation:stkup .35s cubic-bezier(.2,1,.3,1)
+}
+.stkdtop{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.stkdglow{width:136px;height:136px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:radial-gradient(circle,rgba(253,153,11,.16) 0,rgba(253,153,11,.07) 45%,rgba(253,153,11,0) 70%)}
+.stkdglow .stkfl{width:64px;height:64px;animation:stkpop .6s cubic-bezier(.2,1.4,.4,1)}
+.stkdnum{font-size:128px;font-weight:900;line-height:.95;color:#121929;letter-spacing:-4px;margin-top:6px;
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Roboto,Arial,sans-serif}
+.stkdaily h2{margin:14px 0 0;font-size:27px;font-weight:800;color:#17181c;letter-spacing:-.3px}
+.stkdsub{margin:8px auto 0;max-width:290px;font-size:15.5px;line-height:1.45;color:#9a9fa6}
+.stkdweek{display:flex;gap:8px;justify-content:center;margin:30px 0 0}
+.stkc{width:36px;height:36px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
+  font-size:14px;font-weight:650;color:#a3a8b0;background:#f3f5f8;border:1px solid #e7eaef}
+.stkc.done{background:#fd990b;border-color:#fd990b;color:#fff}
+.stkc.done .svi{width:17px;height:17px;stroke-width:3;color:#fff}
+.stkc.today{background:#fff;border:2px solid #fd990b;color:#f88d04;font-weight:800;
+  box-shadow:0 0 0 6px rgba(253,153,11,.16)}
+.stkc.today.done{background:#fd990b;color:#fff}
+.stkdlong{margin:22px 0 0;font-size:13.5px;color:#8b9098}
+.stkdlong b{color:#121929;font-weight:750}
+.stkdgo{
+  width:100%;min-height:56px;border:0;border-radius:16px;margin-top:18px;cursor:pointer;
+  background:linear-gradient(90deg,#f18412,#f09910);color:#fff;font-size:17px;font-weight:650;
+  font-family:var(--font);box-shadow:0 10px 22px rgba(240,128,18,.3)
+}
+.stkdgo:active{transform:translateY(1px)}
+.stkdgo:focus-visible{outline:3px solid #b45f00;outline-offset:3px}
+@media (min-width:600px){
+  .stkdaily{align-items:center;padding:24px}
+  .stkdbox{border-radius:28px;min-height:min(720px,92vh);box-shadow:0 24px 60px rgba(16,26,51,.3)}
+}
+
 /* ---------- Dark - when the phone is set to it ----------
    An OLED phone screen uses far less battery dark, and a student practising
    at night is not dazzled. The colours are the same tokens redefined, then
@@ -992,6 +1082,21 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
     --shs:0 6px 18px rgba(0,0,0,.28); --shb:0 10px 22px rgba(20,40,120,.5);
   }
   :focus-visible{outline-color:#a3bbff}
+  /* The streak cards: same oranges, dark surfaces */
+  .stkcard{background-color:#1a2236;background-image:radial-gradient(rgba(255,255,255,.06) 1px,transparent 1.2px)}
+  .stkhalo{background:radial-gradient(circle at 50% 45%,#222b42 0,#1f2840 70%);border-color:rgba(255,255,255,.07);
+    box-shadow:0 10px 28px rgba(0,0,0,.3)}
+  .stknum{color:#f3f5fa;text-shadow:0 6px 14px rgba(0,0,0,.4)}
+  .stkt,.stkd.today em,.stkd span,.stkgrid b{color:#eef1f7}
+  .stks{color:#b3bccd} .stkd em{color:#9aa3b5} .stkd.missed span{color:#5c667c}
+  .stkstats{background:#141b2c;border-color:rgba(255,255,255,.06)} .stkstats p{color:#a7b0c2}
+  .stkgrid{background:#1f2840;border-color:rgba(255,255,255,.06)} .stkgrid div+div{border-color:rgba(255,255,255,.07)}
+  .stkgrid i{color:#9aa3b5}
+  .stkdbox{background:radial-gradient(120% 50% at 50% 0%,#3a2a14 0%,#1d1d22 40%,#151a26 75%)}
+  .stkdnum,.stkdaily h2,.stkdlong b{color:#f3f5fa}
+  .stkdsub,.stkdlong{color:#a2a9b6}
+  .stkc{background:#222a3c;border-color:#2d364b;color:#8c95a8}
+  .stkc.today{background:#1a2236}
   body{background:linear-gradient(180deg,#0f1524 0%,#131b2e 55%,#0f1524 100%) no-repeat;background-attachment:fixed}
   .bar{background:#0f1524} .bar.solid{background:#111a2b}
   #scRun .bar.solid{background:rgba(17,26,43,.5)}
@@ -1310,6 +1415,9 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
     <h1 data-i18n="app.name">Interview Prep</h1>
   </div>
   <div class="wrap">
+    <!-- The week streak - built by streak.js, kept above the analysis -->
+    <div id="streakCard"></div>
+
     <div class="hero">
       <p class="big" id="statsHeading" data-i18n="home.heading">Your progress</p>
       <p class="lead" data-i18n="stats.lead">How your practice is going</p>
@@ -1553,6 +1661,22 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
   </div>
 </div>
 
+<!-- The daily streak card - the first time the app opens each day
+     (Streak.greet in streak.js). Filled in by streak.js. -->
+<div class="stkdaily" id="streakDaily" hidden>
+  <div class="stkdbox" role="dialog" aria-modal="true" aria-labelledby="stkDailyT" aria-describedby="stkDailyS">
+    <div class="stkdtop">
+      <div class="stkdglow" id="stkDailyFlame"></div>
+      <div class="stkdnum" id="stkDailyNum">0</div>
+      <h2 id="stkDailyT"></h2>
+      <p class="stkdsub" id="stkDailyS"></p>
+      <div class="stkdweek" id="stkDailyWeek" role="list"></div>
+      <p class="stkdlong" id="stkDailyLong"></p>
+    </div>
+    <button class="stkdgo" id="btnStreakGo" data-i18n="btn.continue">Continue</button>
+  </div>
+</div>
+
 <!-- The thumbs up after a right chapter-quiz answer (quiz.js cheer()) -->
 <div class="cheer" id="cheer" hidden aria-hidden="true"><div class="thumb">👍</div></div>
 
@@ -1764,6 +1888,7 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
 <script src="./bank-fitter.js"></script>
 <script src="./scoring.js"></script>
 <script src="./stats.js"></script>
+<script src="./streak.js"></script>
 <script src="./access.js"></script>
 <script src="./judge.js"></script>
 <script src="./speech.js"></script>
