@@ -241,7 +241,15 @@ const Speech = (function () {
     try { synth.cancel(); } catch (e) {}
   }
 
+  /* Tells the on-screen interviewer when the voice really starts, reaches a
+     word, and stops, so its mouth moves only while words are heard and rests
+     at the end of each sentence (avatar.js listens). */
+  function cue(type, extra) {
+    try { window.dispatchEvent(new CustomEvent("voice-cue", { detail: Object.assign({ type: type }, extra) })); } catch (e) {}
+  }
+
   function cancelSpeech() {
+    cue("end");
     speakToken++;
     clearWatchdog();
     hush();
@@ -314,6 +322,7 @@ const Speech = (function () {
         let settled = false;
         const advance = () => {
           if (settled) return;
+          cue("end");
           settled = true;
           next();
         };
@@ -324,6 +333,7 @@ const Speech = (function () {
              quirk the watchdog exists for - not a failure. */
           spoke = true;
           settled = true;
+          cue("end");
           hush();
           next();
         };
@@ -335,10 +345,16 @@ const Speech = (function () {
         u.onstart = () => {
           spoke = true;
           if (settled || token !== speakToken) return;
+          cue("start", { text: part, cps: cps * rate });
           clearWatchdog();
           watchdog = setTimeout(stall, budget);
         };
         u.onend = advance;
+        /* Word by word where the voice reports it - keeps the mouth in step */
+        u.onboundary = ev => {
+          if (!settled && token === speakToken && ev && ev.name !== "sentence")
+            cue("word", { index: ev.charIndex || 0 });
+        };
         /* Stopped by a cancel that was not ours - a late one from before, or
            the engine clearing its queue. Our own cancels change the token or
            settle this piece first, so this one cut words the student never
@@ -349,6 +365,7 @@ const Speech = (function () {
           if (!settled && token === speakToken &&
               (why === "interrupted" || why === "canceled") && (item.retries || 0) < 2) {
             settled = true;
+            cue("end");
             item.retries = (item.retries || 0) + 1;
             i--;
             clearWatchdog();

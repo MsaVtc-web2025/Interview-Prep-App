@@ -1417,10 +1417,15 @@ function submit(text, judged) {
       Access.flush();                // the scores to the institute - nothing when codes are off
       roundRecord(q, r);
 
-      showResult(r, r.aiFailed ? askAi : null);
+      /* The card waits until the feedback has been spoken: scrolling while
+         the interviewer talks takes him off screen mid-sentence. */
+      showResult(r, r.aiFailed ? askAi : null, true);
       renderProgress();
       setPhase("feedback");
-      speakFeedback(r);
+      const shown = ++resultShown;
+      speakFeedback(r).then(() => {
+        if (shown === resultShown && phase === "feedback") revealResult();
+      });
     }
 
     // Already marked, in the same call that transcribed it.
@@ -1531,18 +1536,19 @@ function sayScore(v) {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
 
+/* Resolves when the feedback has been said - or at once if there is none */
 function speakFeedback(r) {
   const voice = LANG_VOICE[getLang()] || "en";
-  if (!state.settings.speakFb || !Speech.hasVoice(voice)) return;
+  if (!state.settings.speakFb || !Speech.hasVoice(voice)) return Promise.resolve();
 
   let msg = "";
   if (r.missingMust && r.missingMust.length) {
     msg += t("fb.spokenSafety", { list: r.missingMust.map(tMust).join(", ") });
   }
   msg += r.advice || "";
-  if (!msg.trim()) { Avatar.setState("idle"); return; }
+  if (!msg.trim()) { Avatar.setState("idle"); return Promise.resolve(); }
 
-  Speech.speak(msg, { lang: voice, rate: state.settings.rate }).then(() => {
+  return Speech.speak(msg, { lang: voice, rate: state.settings.rate }).then(() => {
     if (phase === "feedback") Avatar.setState("idle");
   });
 }
@@ -1594,7 +1600,11 @@ function setPhase(p) {
    offers to try the AI again. */
 /* The card reads top to bottom as the student needs it: who marked it, the
    advice and corrections, the model answer - and the ratings below them. */
-function showResult(r, onRetry) {
+/* Counts result cards, so a reveal waiting on the voice is dropped once a
+   newer card (or a new question) has replaced the one it was for. */
+let resultShown = 0;
+
+function showResult(r, onRetry, later) {
   const C = 2 * Math.PI * 33;
   const off = C * (1 - r.overall / 10);
 
@@ -1668,7 +1678,7 @@ function showResult(r, onRetry) {
       .then(() => { if (phase === "feedback") Avatar.setState("idle"); });
   });
 
-  revealResult();
+  if (!later) { resultShown++; revealResult(); }
 }
 
 /* "Marked by AI" or "Marked offline (counts key words)" - and when the AI was
