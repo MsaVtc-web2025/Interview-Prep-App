@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<!-- MSA-VTC — talking avatar trial in the interviewer tile size (150x150, 26px corners). Demo only: loads from jsDelivr. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MSA-VTC · Talking avatar tile demo</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#eef2fb;color:#1b2440;margin:0;padding:28px;text-align:center}
+  .row{display:flex;gap:40px;justify-content:center;flex-wrap:wrap;margin:24px 0}
+  .avatar{width:150px;height:150px;margin:0 auto 22px;position:relative}
+  .av-frame{position:absolute;inset:0;border-radius:26px;overflow:hidden;background:#e4e9f6;
+    box-shadow:0 10px 26px rgba(28,54,120,.16),0 0 0 1px rgba(255,255,255,.9);transition:box-shadow .25s}
+  .speaking .av-frame{box-shadow:0 10px 26px rgba(36,71,196,.3),0 0 0 2.5px #2447c4}
+  .av-frame img{width:100%;height:100%;object-fit:cover}
+  /* Render the scene larger than the tile and crop to the face: more pixels on the face, closer framing */
+  #stage{position:absolute;width:var(--z,85%);height:var(--z,85%);left:50%;top:var(--y,15%);transform:translateX(-50%)}
+  /* Blurred office behind the avatar - a home-office photo, lightly blurred like a video-call background */
+  .office{position:absolute;inset:-14px;background:url(./office-bg.webp) center 38%/cover;filter:blur(2.5px)}
+  .office::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 85%,rgba(255,255,255,.15),rgba(20,30,60,.12))}
+  button,label.btn{font:inherit;padding:9px 14px;border-radius:10px;border:1px solid #c9d2ea;background:#fff;cursor:pointer;margin:4px}
+  small{color:#5b6585}
+  #status{min-height:20px;font-size:13px;color:#5b6585}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+  "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+  "@interviewflowai/talking-avatar": "https://cdn.jsdelivr.net/npm/@interviewflowai/talking-avatar@0.3.1/dist/index.js"
+} }
+</script>
+</head>
+<body>
+  <h2>Interviewer tile — photo vs talking avatar</h2>
+  <div class="row">
+    <div><div class="avatar"><div class="av-frame"><img src="../interviewer.jpg" alt=""></div></div><small>Now (photo)</small></div>
+    <div><div class="avatar" id="tile"><div class="av-frame"><div class="office"></div><div id="stage"></div></div></div><small>Talking avatar (Arjun)</small></div>
+  </div>
+  <div>
+    <button id="sample">▶ Sample question</button>
+    <label class="btn">Play an audio file… <input type="file" id="file" accept="audio/*" hidden></label>
+    <button id="mic">Use microphone</button>
+    <button id="stop">Stop</button>
+  </div>
+  <div>
+    <small>Avatar:</small>
+    <select id="who"><option value="arjun" selected>Arjun</option><option value="male">Male</option><option value="omar">Omar</option><option value="kenji">Kenji</option></select>
+    <small>Zoom:</small>
+    <select id="zoom"><option value="85|15" selected>Seated (head + shoulders)</option><option value="100|0">Full</option><option value="160|-2">Close</option><option value="200|-6">Face</option><option value="240|-14">Tight face</option></select>
+  </div>
+  <p id="status">Loading avatar…</p>
+  <small>Pick any MP3/WAV (e.g. a recorded question) to see the lip-sync at this size.</small>
+
+<script type="module">
+  import { AVATARS, TalkingAvatar } from "@interviewflowai/talking-avatar";
+  const status = document.getElementById("status");
+  const tile = document.getElementById("tile");
+  const avatar = new TalkingAvatar({ container: document.getElementById("stage"), avatarUrl: AVATARS.arjun });
+  await avatar.ready;
+  status.textContent = "Ready.";
+  const stage = document.getElementById("stage");
+  document.getElementById("zoom").onchange = e => {
+    const [z, y] = e.target.value.split("|");
+    stage.style.setProperty("--z", z + "%"); stage.style.setProperty("--y", y + "%");
+    window.dispatchEvent(new Event("resize"));
+  };
+  document.getElementById("who").onchange = async e => {
+    status.textContent = "Loading " + e.target.value + "…";
+    await avatar.setAvatar(AVATARS[e.target.value]); status.textContent = "Ready.";
+  };
+  document.getElementById("sample").onclick = async () => {
+    status.textContent = "Speaking the sample question…"; speaking(true);
+    try { await avatar.speak("./sample-question.wav"); } catch (err) { status.textContent = "Error: " + err.message; }
+    speaking(false); status.textContent = "Ready.";
+  };
+  let micStream = null;
+  const speaking = on => tile.classList.toggle("speaking", on);
+
+  document.getElementById("file").onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    status.textContent = "Speaking: " + f.name; speaking(true);
+    try { await avatar.speak(f); } catch (err) { status.textContent = "Error: " + err.message; }
+    speaking(false); status.textContent = "Ready."; e.target.value = "";
+  };
+  document.getElementById("mic").onclick = async () => {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    await avatar.attachStream(micStream); speaking(true);
+    status.textContent = "Listening to microphone (use headphones to avoid echo).";
+  };
+  document.getElementById("stop").onclick = () => {
+    avatar.stopSpeaking(); avatar.detachStream?.();
+    micStream?.getTracks().forEach(t => t.stop()); micStream = null;
+    speaking(false); status.textContent = "Ready.";
+  };
+</script>
+</body>
+</html>

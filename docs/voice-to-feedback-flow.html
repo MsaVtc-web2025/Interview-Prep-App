@@ -1,0 +1,156 @@
+<title>Interview App Voice Flow</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: one left-to-right pipeline of five stages, a thin backup lane under it, offline fallback at the end. */
+:root{
+  --bg:#f6f7fb; --card:#ffffff; --fg:#1b2033; --muted:#5d6480; --line:#d5d9e6;
+  --accent:#2f5bd3; --accent-soft:#e6ecfc; --ok:#1f8a5b; --ok-soft:#e3f4ec;
+  --display:"Space Grotesk",system-ui,sans-serif; --body:"Inter",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#12151f; --card:#1b2030; --fg:#e8ebf5; --muted:#9aa2bf; --line:#2e3550;
+  --accent:#7e9cff; --accent-soft:#232c4d; --ok:#4cc38a; --ok-soft:#173326; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12151f; --card:#1b2030; --fg:#e8ebf5; --muted:#9aa2bf; --line:#2e3550;
+  --accent:#7e9cff; --accent-soft:#232c4d; --ok:#4cc38a; --ok-soft:#173326; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);line-height:1.5}
+.wrap{max-width:1180px;margin:0 auto;padding-block:40px 48px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.org{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+h1{font-family:var(--display);font-size:clamp(26px,3.4vw,36px);margin:6px 0 6px;text-wrap:balance}
+.lede{color:var(--muted);margin:0 0 32px;max-width:65ch}
+
+.flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:28px;position:relative}
+.step{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 16px;position:relative;min-width:0;display:flex;flex-direction:column;gap:8px}
+.step:not(:last-child)::after{content:"";position:absolute;right:-22px;top:50%;width:16px;height:16px;
+  border-top:2.5px solid var(--accent);border-right:2.5px solid var(--accent);transform:translateY(-50%) rotate(45deg)}
+.n{font-family:var(--display);font-size:13px;font-weight:700;color:var(--accent);background:var(--accent-soft);
+  width:26px;height:26px;border-radius:50%;display:grid;place-items:center}
+.step h2{font-family:var(--display);font-size:17px;margin:0;line-height:1.25}
+.where{font-size:13px;font-weight:600;color:var(--accent)}
+.step p{margin:0;font-size:13.5px;color:var(--muted)}
+.step.out{border-color:var(--ok);background:var(--ok-soft)}
+.step.out .n{background:var(--ok);color:var(--card)}
+.step.out .where{color:var(--ok)}
+
+.lane{margin-top:22px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:28px}
+.lane div{font-size:12.5px;color:var(--muted);border-top:1px dashed var(--line);padding-top:10px;min-width:0}
+.lane b{color:var(--fg);font-weight:600}
+
+.cap{margin-top:40px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px 20px}
+.cap-h{font-family:var(--display);font-size:20px;margin:0}
+.cap-sub,.cap-foot{color:var(--muted);font-size:13.5px;margin:4px 0 0}
+.cap-foot{margin-top:14px}
+.big{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:18px}
+.kpi{min-width:0}
+.kpi .v{font-family:var(--display);font-size:28px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+.kpi.ok .v{color:var(--ok)}
+.kpi .l{font-size:13px;color:var(--muted)}
+.tbl{overflow-x:auto;margin-top:20px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;min-width:480px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);font-weight:600}
+td:not(:first-child){font-variant-numeric:tabular-nums;white-space:nowrap}
+td:last-child{white-space:normal}
+@media (max-width:860px){.big{grid-template-columns:1fr 1fr}}
+.notes{margin-top:36px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.note{min-width:0}
+.note h3{font-family:var(--display);font-size:14px;margin:0 0 4px}
+.note p{margin:0;font-size:13.5px;color:var(--muted)}
+
+@media (max-width:860px){
+  .flow,.lane{grid-template-columns:1fr;gap:26px}
+  .step:not(:last-child)::after{right:auto;left:50%;top:auto;bottom:-20px;transform:translateX(-50%) rotate(135deg)}
+  .lane{display:none}
+  .step .alt{display:block}
+  .notes{grid-template-columns:1fr}
+}
+.alt{display:none;font-size:12.5px;color:var(--muted);border-top:1px dashed var(--line);padding-top:8px;margin-top:2px}
+</style>
+
+<div class="wrap">
+  <div class="org">MSA-VTC · Muniseva Ashram Vocational Training Centre</div>
+  <h1>Interview Practice App: from spoken answer to feedback</h1>
+  <p class="lede">What happens in the few seconds after a student answers an interview question out loud.</p>
+
+  <div class="flow">
+    <div class="step">
+      <div class="n">1</div>
+      <h2>Student speaks</h2>
+      <div class="where">Phone app · microphone</div>
+      <p>The app records the whole answer as one short audio clip.</p>
+      <div class="alt">Only after the student agrees on the consent screen.</div>
+    </div>
+    <div class="step">
+      <div class="n">2</div>
+      <h2>Sent securely</h2>
+      <div class="where">Cloudflare Worker</div>
+      <p>Our own server holds the AI keys. No name or ID is sent, and the audio is never stored.</p>
+      <div class="alt">Checks the student's access code and daily limit.</div>
+    </div>
+    <div class="step">
+      <div class="n">3</div>
+      <h2>Speech to text</h2>
+      <div class="where">Groq · Whisper</div>
+      <p>The recording is written down as text, in English, Hindi or Gujarati.</p>
+      <div class="alt">Gujarati goes to Google Gemini first, which hears it better.</div>
+    </div>
+    <div class="step">
+      <div class="n">4</div>
+      <h2>AI marks the answer</h2>
+      <div class="where">Groq · Llama 3.3 70B</div>
+      <p>Compared with the model answer and key points, scored on 6 criteria.</p>
+      <div class="alt">Backups: Google Gemini Flash-Lite, then Cloudflare Workers AI.</div>
+    </div>
+    <div class="step out">
+      <div class="n">5</div>
+      <h2>Feedback to student</h2>
+      <div class="where">Phone app · screen</div>
+      <p>Score, what was good, what to improve. Labelled "Marked by AI".</p>
+    </div>
+  </div>
+
+  <div class="lane" aria-label="Details and backups">
+    <div>Only after the student agrees on the consent screen.</div>
+    <div>Checks the student's access code and daily limit.</div>
+    <div><b>Gujarati:</b> Google Gemini hears it directly, then Whisper as backup.</div>
+    <div><b>Backups:</b> Google Gemini Flash-Lite, then Cloudflare Workers AI.</div>
+    <div>Usually back in a few seconds.</div>
+  </div>
+
+  <section class="cap">
+    <h2 class="cap-h">How many students can it handle?</h2>
+    <p class="cap-sub">Free tiers, one spoken answer = one AI mark. Estimates, not a guarantee.</p>
+    <div class="big">
+      <div class="kpi"><div class="v">≈ 15–20</div><div class="l">students answering at the same moment</div></div>
+      <div class="kpi"><div class="v">≈ 300</div><div class="l">AI-marked answers a day</div></div>
+      <div class="kpi"><div class="v">≈ 30</div><div class="l">students a day doing 10 spoken answers each</div></div>
+      <div class="kpi ok"><div class="v">No limit</div><div class="l">after that, answers are marked offline on the phone</div></div>
+    </div>
+    <div class="tbl"><table>
+      <thead><tr><th>AI service (free plan)</th><th>Answers / minute</th><th>Answers / day</th></tr></thead>
+      <tbody>
+        <tr><td>Groq: Whisper (speech) + Llama 3.3 and GPT-OSS (marking)</td><td>≈ 14</td><td>≈ 250</td></tr>
+        <tr><td>Google Gemini Flash-Lite and Flash</td><td>≈ 10–15</td><td>Small, varies. One class of 20+ phones used it up on 1 Nov 2026</td></tr>
+        <tr><td>Cloudflare Workers AI (last backup)</td><td>Not a limit</td><td>≈ 55</td></tr>
+      </tbody>
+    </table></div>
+    <p class="cap-foot">Daily counts reset overnight. To serve more students, a paid Groq plan costs roughly ₹0.05–0.10 per answer.</p>
+  </section>
+
+  <div class="notes">
+    <div class="note">
+      <h3>Never stuck</h3>
+      <p>If one AI service is busy, the next one is tried automatically. Three providers are lined up.</p>
+    </div>
+    <div class="note">
+      <h3>Works offline too</h3>
+      <p>No internet or no AI reply: the phone marks the answer itself by key words, labelled "Marked offline".</p>
+    </div>
+    <div class="note">
+      <h3>Low running cost</h3>
+      <p>All three AI services run on free tiers; the phone never sees an API key.</p>
+    </div>
+  </div>
+</div>
