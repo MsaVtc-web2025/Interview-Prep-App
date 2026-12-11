@@ -51,27 +51,97 @@ const Avatar = (function () {
      fails to load, the photo simply stays.
 
      Questions are read by the phone's own voice (speechSynthesis), which the
-     library cannot hear, so real lip-sync is not possible yet. While the
-     interviewer is "speaking" we feed it a made-up stream of mouth shapes
-     instead (the same trick the drawn face uses). This reaches into the
-     library's private addEvent/heardMs/audioContext - safe only because the
-     version is pinned to 0.3.1 in the import map. */
+     library cannot hear, so real lip-sync is not possible yet. Instead
+     speech.js sends "voice-cue" events - a sentence starts (with its text),
+     the voice reaches a word, the voice stops - and we turn the text into
+     mouth shapes on the library's clock: lips close at commas and full stops,
+     and the mouth rests the moment the voice ends, never frozen open.
+     This reaches into the library's private events/addEvent/heardMs/
+     audioContext - safe only because the version is pinned to 0.3.1 in the
+     import map. */
   const TRY_3D = true;
-  let ta = null, is3d = false, talkTimer = null;
+  let ta = null, is3d = false, said = null;     // said: the sentence being spoken
+  let office3d = null, stage3d = null;          // kept and moved into each new tile
 
-  const VOWELS = [1, 2, 3, 4, 6, 7, 9, 11];                // aa O E I U shapes
-  const CONSONANTS = [12, 13, 14, 15, 16, 17, 18, 19, 21]; // kk RR nn SS CH TH FF DD PP
+  const LATIN = { a: 1, e: 4, i: 6, y: 6, o: 3, u: 7, w: 7,
+    p: 21, b: 21, m: 21, f: 18, v: 18, s: 15, z: 15, c: 15, x: 15,
+    j: 16, k: 12, g: 12, q: 12, r: 13, n: 14, l: 14, h: 14, t: 19, d: 19 };
+  const INDIC_VOWELS = [1, 3, 4, 6, 7];
   const pick = a => a[Math.floor(Math.random() * a.length)];
+  const clock = () => ta && ta.context ? ta.heardMs() : null;
+
+  /* Drop every mouth shape still waiting to be shown */
+  function clearAhead(now) {
+    ta.events = ta.events.filter(e => e.ms <= now);
+    ta.segments = null;
+  }
+
+  /* Close the mouth now - end of a sentence, a cancel, or a new screen */
+  function rest() {
+    said = null;
+    const now = clock();
+    if (now === null) return;
+    clearAhead(now);
+    ta.addEvent({ id: 0, ms: now });
+  }
+
+  /* Shapes for said.text from character `from`, starting now. Timed at the
+     same letters-per-second speech.js budgets for the voice; a word cue from
+     the voice re-anchors it, so it cannot drift far. Ends closed. */
+  function mouthFrom(from) {
+    const now = clock();
+    if (now === null || !said) return;
+    clearAhead(now);
+    const text = said.text, per = 1000 / Math.max(4, said.cps);
+    let t = now + 20;
+    for (let i = from; i < text.length; i++) {
+      const ch = text[i], lc = ch.toLowerCase();
+      if (".!?\u0964".indexOf(ch) >= 0) { ta.addEvent({ id: 0, ms: t }); t += per + 260; continue; }
+      if (",;:\u2014\u2013".indexOf(ch) >= 0) { ta.addEvent({ id: 0, ms: t }); t += per + 120; continue; }
+      if (ch === " ") { t += per * 0.6; continue; }
+      if (LATIN[lc]) { ta.addEvent({ id: LATIN[lc], ms: t }); t += per; continue; }
+      if (/\d/.test(ch)) { ta.addEvent({ id: pick(INDIC_VOWELS), ms: t }); t += per * 2; continue; }
+      if (/\p{M}/u.test(ch)) { ta.addEvent({ id: pick(INDIC_VOWELS), ms: t }); t += per; continue; }
+      if (/\p{L}/u.test(ch)) {
+        // Gujarati/Hindi letter: a consonant, with its own "a" unless a vowel sign follows
+        ta.addEvent({ id: pick([12, 13, 14, 15, 19, 21]), ms: t });
+        if (!/\p{M}/u.test(text[i + 1] || "")) ta.addEvent({ id: 1, ms: t + per * 0.5 });
+        t += per;
+        continue;
+      }
+      t += per * 0.5;                            // anything else: a brief beat
+    }
+    ta.addEvent({ id: 0, ms: t });
+  }
+
+  function onVoice(ev) {
+    if (!ta) return;
+    const d = ev.detail || {};
+    if (d.type === "start") { said = { text: String(d.text || ""), cps: d.cps || 11 }; mouthFrom(0); }
+    else if (d.type === "word" && said) mouthFrom(Math.min(d.index || 0, said.text.length));
+    else if (d.type === "end") rest();
+  }
 
   function load3d() {
     if (!TRY_3D || !root) return;
     if (!(window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports("importmap"))) return;
     const frame = root.querySelector(".av-frame");
-    const office = document.createElement("div");
-    office.className = "av-office";
-    const stage = document.createElement("div");
-    stage.className = "av-stage";
     const ring = frame.querySelector(".av-ring");
+
+    /* A new interview re-mounts the tile: move the avatar already on screen
+       into it instead of building another (each one holds a WebGL context,
+       and a phone only has a handful). */
+    if (ta && stage3d) {
+      frame.insertBefore(office3d, ring);
+      frame.insertBefore(stage3d, ring);
+      if (is3d) root.classList.add("has-3d");
+      return;
+    }
+
+    const office = office3d = document.createElement("div");
+    office.className = "av-office";
+    const stage = stage3d = document.createElement("div");
+    stage.className = "av-stage";
     frame.insertBefore(office, ring);
     frame.insertBefore(stage, ring);
 
@@ -93,7 +163,7 @@ const Avatar = (function () {
       .catch(e => {
         console.warn("[avatar 3d] not available, keeping the photo:", e);
         try { ta && ta.dispose(); } catch (x) {}
-        ta = null;
+        ta = null; office3d = stage3d = null;
         office.remove(); stage.remove();
       });
 
@@ -104,41 +174,16 @@ const Avatar = (function () {
       ta.audioContext().then(() => {
         document.removeEventListener("pointerdown", unlock, true);
         document.removeEventListener("keydown", unlock, true);
-        if (state === "speaking") startTalk();
       }).catch(() => {});
     };
     document.addEventListener("pointerdown", unlock, true);
     document.addEventListener("keydown", unlock, true);
-  }
-
-  function startTalk() {
-    stopTalk(false);
-    if (!ta || !ta.context) return;
-    let next = ta.heardMs() + 30, vowel = Math.random() < 0.5;
-    const feed = () => {
-      if (!ta || !ta.context) return;
-      const horizon = ta.heardMs() + 300;
-      if (next < horizon - 400) next = horizon - 300;    // tab was asleep - catch up
-      while (next < horizon) {
-        const pause = Math.random() < 0.06;
-        ta.addEvent({ id: pause ? 0 : vowel ? pick(VOWELS) : pick(CONSONANTS), ms: next });
-        next += pause ? 160 : vowel ? 90 + Math.random() * 80 : 55 + Math.random() * 45;
-        vowel = pause ? true : !vowel;
-      }
-    };
-    feed();
-    talkTimer = setInterval(feed, 100);
-  }
-
-  function stopTalk(closeMouth) {
-    if (talkTimer) { clearInterval(talkTimer); talkTimer = null; }
-    if (closeMouth !== false && ta && ta.context) ta.addEvent({ id: 0, ms: ta.heardMs() });
+    window.addEventListener("voice-cue", onVoice);
   }
 
   function apply3dState() {
     if (!ta) return;
-    if (state === "speaking") { startTalk(); return; }
-    stopTalk();
+    if (state !== "speaking") rest();          // never left with the mouth open
     ta.setStatus(state === "thinking" ? "thinking" : "listening");
   }
 
@@ -206,9 +251,9 @@ const Avatar = (function () {
   function destroy() {
     clearTimeout(blinkTimer);
     stopMouth();
-    stopTalk(false);
+    window.removeEventListener("voice-cue", onVoice);
     try { ta && ta.dispose(); } catch (e) {}
-    ta = null; is3d = false;
+    ta = null; is3d = false; office3d = stage3d = null;
     root = mouth = eyes = null;
   }
 
