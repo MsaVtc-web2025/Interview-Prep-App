@@ -27,6 +27,30 @@ section("Build");
   check(!r.stale.length, "content-index.js and sw.js are up to date", r.stale.length && "run `node tools/build.js`: " + r.stale.join(", "));
 }
 
+/* ---------------- Spoken text: no "asterisk" ---------------- */
+
+section("Spoken text");
+{
+  const g = global.window;
+  global.window = global.window || {};
+  const { Speech } = require("../speech.js");
+  if (g === undefined) delete global.window;
+  const say = Speech.plainForVoice;
+  const cases = [
+    ["**Safety first.** Always wear *gloves* and `PPE`.", "Safety first. Always wear gloves and PPE."],
+    ["Next time:\n- mention the **fuse**\n* say why it trips", "Next time: mention the fuse. say why it trips."],
+    ["## Advice\nSpeak slowly", "Advice. Speak slowly."],
+    ["See [this guide](https://x.y/z) first.", "See this guide first."],
+    ["5 * 3 = 15", "5 \u00d7 3 = 15."],
+    ["\u0ab8\u0ab2\u0abe\u0aae\u0aa4\u0ac0 **Safety** gloves\u0964", "\u0ab8\u0ab2\u0abe\u0aae\u0aa4\u0ac0 Safety gloves\u0964"],
+    ["Plain sentence, it stays the same.", "Plain sentence, it stays the same."]
+  ];
+  cases.forEach(([inp, want]) => {
+    const got = say(inp);
+    check(got === want, "said as: " + JSON.stringify(want), "got " + JSON.stringify(got));
+  });
+}
+
 /* ---------------- 2. Interface text in three languages ---------------- */
 
 section("Interface text");

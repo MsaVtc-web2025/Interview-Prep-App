@@ -225,6 +225,29 @@ const Speech = (function () {
     });
   }
 
+  /* Text as it should be heard. The AI's advice can come with markdown -
+     **bold**, *italics*, "- " or "* " bullets, # headings, `code`, links -
+     and a voice reads every mark aloud: "asterisk asterisk Safety". Marks
+     go; a list item or a heading becomes its own sentence. */
+  function plainForVoice(text) {
+    return String(text)
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")                 // [words](link) -> words
+      .replace(/https?:\/\/\S+/g, "")                             // bare links
+      .replace(/(\d)\s*\*\s*(?=\d)/g, "$1 \u00d7 ")                 // 5 * 3 is "5 times 3"
+      .split(/\r?\n/)
+      .map(line => line
+        .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+\u2022\u25CF\u25AA]\s+|\d{1,2}[.)]\s+)/, "")   // heading, quote, bullet, "1."
+        .replace(/[*_`~^|\\{}\[\]<>#\u2022\u25CF\u25AA]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim())
+      .filter(Boolean)
+      .map(line => /[.!?:;,\u0964]$/.test(line) ? line : line + ".")
+      .join(" ")
+      .replace(/\s+([.,!?;:\u0964])/g, "$1")
+      .replace(/([.!?\u0964])\.+/g, "$1")
+      .trim();
+  }
+
   function clearWatchdog() { if (watchdog) { clearTimeout(watchdog); watchdog = null; } }
 
   /* Android hands cancel() to the speech engine a moment late. Speak again
@@ -278,7 +301,7 @@ const Speech = (function () {
 
     cancelSpeech();
     const token = speakToken;
-    const chunks = toChunks(spellOut(String(text), lang))
+    const chunks = toChunks(spellOut(plainForVoice(text), lang))
       .map(c => ({ text: c, voice: voice, lang: lang }));
     const rate = opts.rate || (lang === "gu" ? 1 : 0.92);
 
@@ -716,7 +739,7 @@ const Speech = (function () {
 
   return {
     // speaking
-    speak, cancelSpeech, isSpeaking, prime, hasVoice, voiceFor, voiceIsOffline, supported, toChunks,
+    speak, cancelSpeech, isSpeaking, prime, hasVoice, voiceFor, voiceIsOffline, supported, toChunks, plainForVoice,
     voicesFor, gender, setChooser,
     // listening
     listen, stopListen, isListening, micSupported,
