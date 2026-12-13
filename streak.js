@@ -177,10 +177,8 @@ const Streak = (function () {
   function renderCard(el) {
     if (!el) return;
     const s = summary();
-    const fn = typeof firstName === "function" ? firstName() : "";
-    let sub;
-    if (!s.weeks) sub = t("streak.start");
-    else sub = fn ? t("streak.greatName", { name: fn }) : t("streak.great");
+    // The name is already at the top of Home - not again here
+    const sub = t(s.weeks ? "streak.great" : "streak.start");
 
     const days = s.week.map(d => {
       const cls = d.done ? "done" : d.today ? "today" : d.future ? "future" : "missed";

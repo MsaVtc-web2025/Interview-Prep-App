@@ -191,7 +191,8 @@ function renderDash() {
 
 function renderStats() {
   const fn = firstName();
-  $("statsHeading").textContent = fn ? t("home.hello", { name: fn }) : t("stats.title");
+  // The name first, above the streak; "Hello" alone if they skipped it
+  $("statsHeading").textContent = fn ? t("home.hello", { name: fn }) : t("home.helloAnon");
   Streak.renderCard($("streakCard"));
   Stats.render($("statsBody"), () => show("practice"));
 }
@@ -549,7 +550,7 @@ const BACK_TO = {
   access:  null,                                                  // nothing behind it
   consent: null,                                                  // a choice has to be made
   splash:  null,                                                  // the very first screen
-  welcome: () => { show(state.user ? "practice" : "splash"); },
+  welcome: () => { if (state.user) goTab("stats"); else show("splash"); },
   brief:   () => leaveCourse(),      // same as $("btnBriefBack")
   run:     () => leaveCourse(),      // same as $("btnBack")
   help:    () => show("profile"),    // same as $("btnHelpBack")
@@ -649,7 +650,7 @@ function finishWelcome(name, via) {
   saveTrack();
   setUser(name, via || "typed");
   relocalize();          // redraws "Hello, Ravi" and the rest
-  show("practice");
+  goTab("stats");        // Home first - a new student starts there
 }
 
 /* Course picked -> the briefing screen first, questions after */
@@ -1889,7 +1890,7 @@ function submitAccess() {
     if (r.student.trade && getCourse(r.student.trade)) state.settings.track = r.student.trade;
     save();
     toast(t("acc.welcome", { name: firstName() }));
-    goTab("practice");
+    goTab("stats");                                   // Home first
     Access.flush();
   });
 }
@@ -2148,16 +2149,16 @@ function eraseEverything() {
 }
 
 $("btnSaveName").addEventListener("click", () => finishWelcome($("uname").value));
-$("btnSkipName").addEventListener("click", () => { saveTrack(); show("practice"); });
+$("btnSkipName").addEventListener("click", () => { saveTrack(); goTab("stats"); });
 $("uname").addEventListener("keydown", ev => {
   if (ev.key === "Enter") { ev.preventDefault(); finishWelcome($("uname").value); }
 });
 $("btnChangeName").addEventListener("click", openWelcome);
 
 /* Intro screen - "Get started" asks for a name, "Maybe later" goes straight to
-   practice */
+   Home */
 $("btnGetStarted").addEventListener("click", () => { Speech.prime(); openWelcome(); });
-$("btnMaybeLater").addEventListener("click", () => { Speech.prime(); show("practice"); });
+$("btnMaybeLater").addEventListener("click", () => { Speech.prime(); goTab("stats"); });
 
 $("btnStart").addEventListener("click", startInterview);
 $("btnResume").addEventListener("click", resumeInterview);
@@ -2405,13 +2406,12 @@ if (window.speechSynthesis && window.speechSynthesis.addEventListener) {
   });
 }
 
-/* No name yet: introduce the app first. Name known: show progress if they have
-   practised, otherwise go straight to the practice tab (a course list is more
-   use than an empty chart). */
-/* Where the app opens - also once the Worker says codes are not in use yet */
+/* Where the app opens - also once the Worker says codes are not in use yet.
+   No name yet: introduce the app first. Otherwise Home, new student or not:
+   its empty card points the way to Practice. */
 function firstScreen() {
   if (!state.user) show("splash");
-  else show(allHistory().length || Streak.summary().any ? "stats" : "practice");
+  else goTab("stats");
   greetStreak();
 }
 

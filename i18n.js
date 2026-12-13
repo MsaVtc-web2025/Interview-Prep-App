@@ -156,6 +156,8 @@ en: {
   "stats.empty": "No practice yet",
   "stats.emptyD": "Pick a category on the Practice tab and answer your first question. Your scores, practice time and suggestions all appear here.",
   "stats.goPractise": "Go to Practice",
+  "stats.emptyIv": "No interview scores yet",
+  "stats.emptyIvD": "Your Chapter Quiz practice counts in the streak above. Answer an Interview Quiz question on the Practice tab and your scores, skills and suggestions appear here.",
 
   "rec.safety.t": "Do not skip the safety points",
   "rec.safety.d": "Your recent answers were missing compulsory safety points — {n} in total. In industry an answer without them is not accepted, however good the rest is.",
@@ -279,6 +281,7 @@ en: {
   "welcome.trackLabel": "Which course are you in?",
   "welcome.trackAll": "All courses",
   "home.hello": "Hello, {name}",
+  "home.helloAnon": "Hello!",
   "q.greet": "Hello. Thank you for coming in today. Let's begin.",
   "q.greetName": "Hello {name}. Thank you for coming in today. Let's begin.",
   "set.name": "Your name",
@@ -557,6 +560,9 @@ en: {
   "consent.p3": "With no internet, or with AI marking turned off, nothing leaves this phone. The phone itself writes down what you say and marks the key words.",
   "consent.change": "You can change this at any time in \u201c{profile}\u201d \u2192 \u201c{ai}\u201d.",
   "consent.yes": "Continue with AI marking",
+  "consent.aiT": "Where AI marking is used",
+  "consent.aiIv": "Your answers are marked by AI, when AI marking is on and the phone is online.",
+  "consent.aiCh": "Your answers are checked against the stored answers from your course book. No AI is used.",
   "consent.no": "Practise on this phone only"
 }
 };

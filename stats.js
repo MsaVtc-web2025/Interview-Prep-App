@@ -124,8 +124,10 @@ const Stats = (function () {
            '</div><div class="k">' + esc(k) + "</div></div>";
   }
 
-  /* The top strip, per the design: answers, average, weakest criterion.
-     The third cell holds an icon and the criterion name, not a number. */
+  /* The top strip: average score, weekly time, weakest criterion. The third
+     cell holds an icon and the criterion name, not a number. Answers, total
+     time and the streak are not here: the streak card above shows them, for
+     the chapter quiz too, and two different counts side by side confused. */
   function panels(s) {
     const weak = s.n >= MIN_FOR_VERDICT ? s.crit.slice().sort((a, b) => a.v - b.v)[0] : null;
     const weakText = weak ? weak.label : (s.n ? t("stats.strongWait", { n: MIN_FOR_VERDICT }) : "—");
@@ -139,15 +141,9 @@ const Stats = (function () {
       "</div>";
 
     return '<div class="statpanel">' +
-        cell(s.n, t("st.answered")) +
         cell(s.avg ? '<span style="color:' + colorFor(s.avg) + '">' + s.avg.toFixed(1) + "</span>" : "—", t("st.avg")) +
-        weakCell +
-      "</div>" +
-      '<div class="statpanel" style="margin-top:12px">' +
-        // Minutes, then hours: "0.0 hours" after a first session looked like nothing
-        cell(esc(fmtDur(s.hours * 60)), t("st.hours"), "sm") +
         cell(esc(fmtDur(s.weekAvgMin)), t("stats.weekAvg"), "sm") +
-        cell(s.streak || "—", t("st.streakLab")) +
+        weakCell +
       "</div>";
   }
 
@@ -354,10 +350,13 @@ const Stats = (function () {
       '<p class="csub">' + esc(t("stats.nextD")) + '</p><div class="recs">' + rows + "</div></div>";
   }
 
-  function emptyCard() {
+  /* quizOnly: chapter quizzes done (the streak card counts them) but no
+     interview answer yet - "No practice yet" would contradict the card */
+  function emptyCard(quizOnly) {
     return '<div class="card"><div class="emptybox">' +
       '<span class="li blue"><svg class="svi" aria-hidden="true"><use href="#i-chart"/></svg></span>' +
-      "<b>" + esc(t("stats.empty")) + "</b><p>" + esc(t("stats.emptyD")) + "</p>" +
+      "<b>" + esc(t(quizOnly ? "stats.emptyIv" : "stats.empty")) + "</b><p>" +
+      esc(t(quizOnly ? "stats.emptyIvD" : "stats.emptyD")) + "</p>" +
       '<button class="act" id="statsGo">' + esc(t("stats.goPractise")) + "</button></div></div>";
   }
 
@@ -367,15 +366,17 @@ const Stats = (function () {
   function render(el, onPractise) {
     const s = summarise();
     if (!s.n) {
-      el.innerHTML = emptyCard();
+      const quizOnly = typeof Streak !== "undefined" && Streak.summary().any;
+      el.innerHTML = emptyCard(quizOnly);
       const g = document.getElementById("statsGo");
       if (g && onPractise) g.addEventListener("click", onPractise);
       return s;
     }
-    /* Design order: numbers -> this week -> your skills -> recent answers,
-       then the extra cards that already existed, and finally "Keep practising". */
-    el.innerHTML = panels(s) + timeCard(s) + critCard(s) + recentCard(s) +
-                   overallCard(s) + modeCard(s) + courseCard(s) + recCard(s) +
+    /* Summary first, then the breakdowns, then the history and what next:
+       numbers -> overall score -> this week -> skills -> by practice type ->
+       by course -> recent answers -> what to do next -> "Keep practising". */
+    el.innerHTML = panels(s) + overallCard(s) + timeCard(s) + critCard(s) +
+                   modeCard(s) + courseCard(s) + recentCard(s) + recCard(s) +
                    '<button class="act" id="statsGo" style="margin-top:4px">' +
                      '<span>' + esc(t("btn.keepPractising")) + "</span>" +
                      '<svg class="svi xs" aria-hidden="true"><use href="#i-arrow"/></svg>' +

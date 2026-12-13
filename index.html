@@ -232,11 +232,25 @@ h2.sec{font-size:17px;margin:24px 0 10px;color:var(--ink);font-weight:700}
 .feats.consent li{align-items:flex-start}
 .feats.consent .li{margin-top:1px}
 .feats.consent i{font-size:14.5px;color:var(--ink);line-height:1.5;margin:0}
+/* Where AI marking is used - a boxed note just above the two choices */
+.aiwhere{margin:20px 0 0;padding:12px 14px;border-radius:14px;
+  background:var(--card);border:1px solid var(--cardline);text-align:left}
+.aiwhere p{margin:0;font-size:14px;line-height:1.45;color:var(--ink)}
+.aiwhere p + p{margin-top:7px}
+.aiwhere .awt{display:flex;align-items:center;gap:7px;font-weight:700;font-size:14.5px;margin-bottom:8px}
+.aiwhere .awt .svi{width:17px;height:17px;color:var(--accent);flex:none}
+.aiwhere b{display:block;font-weight:650}
 
 /* ---------- Home and practice ---------- */
 .hero{padding:0 0 20px}
 .hero .big{font-size:34px;font-weight:800;line-height:1.08;margin:16px 0 6px;letter-spacing:-.8px}
 .hero .lead{font-size:17px;color:var(--lead);margin:0;line-height:1.35;font-weight:500}
+/* Home: the student's name on top, the streak card right under it */
+.hero.homehead{padding:0 0 12px}
+.hero.homehead .big{font-size:30px;margin-bottom:0;overflow-wrap:anywhere}
+/* "Your progress" under the streak card, with its one-line lead */
+#scStats h2.sec{margin:6px 0 2px;font-size:20px}
+.seclead{font-size:14.5px;color:var(--muted);margin:0 0 14px;line-height:1.4}
 
 /* A strip of three figures - the middle cell is separated by a hairline */
 .statpanel{
@@ -1367,6 +1381,17 @@ body.stkopen{overflow:hidden}
           <div><i data-i18n="consent.p3"></i></div>
         </li>
       </ul>
+      <!-- Where AI marking is used, right above the choice: the interview
+           quiz only. The chapter quiz is marked on the phone against the
+           book's stored answers (quiz.js mark), whichever button is pressed. -->
+      <div class="aiwhere" role="note">
+        <p class="awt"><svg class="svi" aria-hidden="true"><use href="#i-info"/></svg>
+          <span data-i18n="consent.aiT">Where AI marking is used</span></p>
+        <p><b data-i18n="pmode.interview">Interview Quiz</b>
+          <span data-i18n="consent.aiIv"></span></p>
+        <p><b data-i18n="pmode.chapter">Chapter Quiz</b>
+          <span data-i18n="consent.aiCh"></span></p>
+      </div>
       <p class="why" id="consentChange"></p>
       <div class="stack" style="margin-top:18px">
         <button class="act" id="btnConsentYes" data-i18n="consent.yes">Continue with AI marking</button>
@@ -1415,13 +1440,18 @@ body.stkopen{overflow:hidden}
     <h1 data-i18n="app.name">Interview Prep</h1>
   </div>
   <div class="wrap">
-    <!-- The week streak - built by streak.js, kept above the analysis -->
+    <!-- Top to bottom: who it is, the streak, then the analysis. Each number
+         appears once - the streak card owns days, answers, quizzes and minutes;
+         the analysis below is about scores and skills. -->
+    <div class="hero homehead">
+      <p class="big" id="statsHeading">Hello</p>
+    </div>
+
+    <!-- The week streak - built by streak.js -->
     <div id="streakCard"></div>
 
-    <div class="hero">
-      <p class="big" id="statsHeading" data-i18n="home.heading">Your progress</p>
-      <p class="lead" data-i18n="stats.lead">How your practice is going</p>
-    </div>
+    <h2 class="sec" data-i18n="stats.title">Your progress</h2>
+    <p class="seclead" data-i18n="stats.lead">How your practice is going</p>
 
     <!-- The whole dashboard is built by stats.js -->
     <div id="statsBody"></div>
