@@ -44,7 +44,7 @@ const Avatar = (function () {
   let root = null, mouth = null, eyes = null, photoOk = true, state = "idle";
   let mouthTimer = null, blinkTimer = null;
 
-  /* ---------- TRIAL: 3D talking interviewer (Arjun) ----------
+  /* ---------- TRIAL: 3D talking interviewer (Arjun, or Sofia in Gujarati) ----------
      Set TRY_3D to false (or delete this block and the import map in
      index.html) to go back to the photo. Needs the internet: the library and
      the model come from jsDelivr and avatars.talking-avatar.dev. If anything
@@ -62,16 +62,50 @@ const Avatar = (function () {
      slight change of tilt at commas; while waiting, he glances around and
      back at the student, blinking as his gaze moves; while the student
      answers he looks at them and nods now and then; while marking he looks
-     up and aside. Arjun's model is one mesh with no skeleton, so the head is
+     up and aside. The models are one mesh with no skeleton, so the head is
      turned in the vertex shader: everything above the neck rotates about a
      pivot in the neck, fading to nothing at the collar, so the shoulders
-     stay put. (No eye bones either - the gaze is the head's.)
+     stay put. (No eye bones either - the gaze is the head's.) Each model has
+     its own neck - see FIGURES.
 
      This reaches into the library's private events/addEvent/heardMs/
      audioContext/renderer - safe only because the version is pinned to
      0.3.1 in the import map. */
   const TRY_3D = true;
+
+  /* Who sits in the tile. In Gujarati the phones' voice is a woman's, so the
+     interviewer is Sofia; Arjun for English and Hindi. Both are from the same
+     generated set (avatars.talking-avatar.dev, MIT), so they look alike.
+
+     Where each one's head turns, in the mesh's own units (measured from the
+     .glb: the chin is near y -0.17 on both; the neck meets the collar at
+     about -0.27 on Arjun and -0.31 on Sofia, whose neck is longer):
+       neck   weight 0 at the first y, 1 at the second - the head turns
+              fully above, the shoulders not at all below
+       pivot  the point in the neck it turns about
+       hair   what hangs behind the middle of the neck (Sofia's ponytail,
+              and the neck skin hidden under it): within x of the middle and
+              behind z, it moves with the head down to the second y and
+              fades out by the first, at the top of the shoulders. Without
+              it the hair stays behind as the head turns and the hidden skin
+              shows through it.
+       turn   how far the head turns, against Arjun's. Sofia's sides are
+              rough (the generated models only match their picture from the
+              front), so she glances a little less.
+     tools/avatar-pose.html holds a head at any angle to check these. */
+  const FIGURES = {
+    arjun: { neck: [-0.25, -0.15], pivot: [0, -0.22, 0.02], hair: null, turn: 1 },
+    sofia: { neck: [-0.29, -0.16], pivot: [0, -0.25, 0.07],
+             hair: { y: [-0.42, -0.29], z: [0.02, -0.06], x: [0.30, 0.37] }, turn: 0.8 }
+  };
+  function figureFor() {
+    return typeof getLang === "function" && getLang() === "gu" ? "sofia" : "arjun";
+  }
+
   let ta = null, is3d = false, said = null;     // said: the sentence being spoken
+  let figure = null, urls = null, swapping = null;  // who is on screen; the library's AVATARS
+  let bend = null;                              // fits the head motion to the model on screen
+  let pose = null, held = null;                 // a head held at a set angle - for checking a neck
   let office3d = null, stage3d = null;          // kept and moved into each new tile
   let gestures = [];                            // {ms, kind} on the library's clock
 
@@ -165,6 +199,7 @@ const Avatar = (function () {
       frame.insertBefore(office3d, ring);
       frame.insertBefore(stage3d, ring);
       if (is3d) root.classList.add("has-3d");
+      useFigure();                              // the language may have changed since
       return;
     }
 
@@ -179,9 +214,11 @@ const Avatar = (function () {
     Promise.all([import("@interviewflowai/talking-avatar"), import("three")])
       .then(([m, three]) => {
         THREE = three;
+        urls = m.AVATARS;
+        figure = figureFor();
         ta = new m.TalkingAvatar({
           container: stage,
-          avatarUrl: m.AVATARS.arjun,
+          avatarUrl: urls[figure],
           onError: e => console.warn("[avatar 3d]", e)
         });
         return ta.ready;
@@ -192,6 +229,7 @@ const Avatar = (function () {
         root.classList.add("has-3d");
         try { attachMotion(THREE); } catch (e) { console.warn("[avatar 3d] no head motion:", e); }
         apply3dState();
+        useFigure();                            // the language changed while loading
       })
       .catch(e => {
         console.warn("[avatar 3d] not available, keeping the photo:", e);
@@ -218,43 +256,85 @@ const Avatar = (function () {
   const DEG = Math.PI / 180;
   const CALM = typeof window !== "undefined" && !!window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  /* The model on screen is swapped for the other one when the language
+     changes (the library's setAvatar - same renderer, new model and
+     materials). Goes once the new one is drawn; never two swaps at a time. */
+  function useFigure() {
+    if (!ta || !is3d || !urls || swapping) return;
+    const want = figureFor();
+    if (want === figure) return;
+    swapping = want;
+    ta.setAvatar(urls[want])
+      .then(() => {
+        figure = want;
+        try { bend && bend(); } catch (e) { console.warn("[avatar 3d] no head motion:", e); }
+        apply3dState();
+      })
+      .catch(e => console.warn("[avatar 3d] could not change the interviewer:", e))
+      .then(() => { swapping = null; useFigure(); });   // changed again meanwhile?
+  }
+
   function attachMotion(THREE) {
     const R = ta.renderer;
     if (!R || !R.model || R.__msaMotion) return;
     R.__msaMotion = true;
 
-    /* Turn the head in the shader. Arjun's mesh (its own units): the neck is
-       around y -0.2, the collar from -0.25 down. Weight 0 below -0.25, 1
-       from -0.15 up - jaw, teeth and all above follow the head fully. */
+    /* Turn the head in the shader (see FIGURES). Above neck.y the head turns
+       fully - jaw, teeth and all; below neck.x not at all. Hair hanging
+       behind the neck follows the head down to hair.y. */
     const U = {
       uHeadRot: { value: new THREE.Matrix3() },
-      uHeadPivot: { value: new THREE.Vector3(0, -0.22, 0.02) },
-      uNeck: { value: new THREE.Vector2(-0.25, -0.15) }
+      uHeadPivot: { value: new THREE.Vector3() },
+      uNeck: { value: new THREE.Vector2() },
+      uHairY: { value: new THREE.Vector2(0, 1) },
+      uHairZ: { value: new THREE.Vector2(0, 1) },
+      uHairX: { value: new THREE.Vector2(0, 1) },
+      uHairOn: { value: 0 }
     };
     const patched = new Set();
-    R.model.traverse(o => {
-      if (!o.isMesh) return;
-      (Array.isArray(o.material) ? o.material : [o.material]).forEach(mat => {
-        if (!mat || patched.has(mat)) return;
-        patched.add(mat);
-        mat.onBeforeCompile = sh => {
-          Object.assign(sh.uniforms, U);
-          sh.vertexShader = sh.vertexShader
-            .replace("#include <common>", "#include <common>\nuniform mat3 uHeadRot;\nuniform vec3 uHeadPivot;\nuniform vec2 uNeck;")
-            .replace("#include <project_vertex>",
-              "float msaHw = smoothstep(uNeck.x, uNeck.y, position.y);\n" +
-              "transformed = mix(transformed, uHeadPivot + uHeadRot * (transformed - uHeadPivot), msaHw);\n" +
-              "#include <project_vertex>");
-        };
-        mat.customProgramCacheKey = () => "msa-head";
-        mat.needsUpdate = true;
+    bend = () => {
+      const f = FIGURES[figure] || FIGURES.arjun;
+      U.uNeck.value.set(f.neck[0], f.neck[1]);
+      U.uHeadPivot.value.set(f.pivot[0], f.pivot[1], f.pivot[2]);
+      U.uHairOn.value = f.hair ? 1 : 0;
+      if (f.hair) {
+        U.uHairY.value.set(f.hair.y[0], f.hair.y[1]);
+        U.uHairZ.value.set(f.hair.z[1], f.hair.z[0]);   // smoothstep wants low, high
+        U.uHairX.value.set(f.hair.x[0], f.hair.x[1]);
+      }
+      R.model.traverse(o => {
+        if (!o.isMesh) return;
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach(mat => {
+          if (!mat || patched.has(mat)) return;
+          patched.add(mat);
+          mat.onBeforeCompile = sh => {
+            Object.assign(sh.uniforms, U);
+            sh.vertexShader = sh.vertexShader
+              .replace("#include <common>", "#include <common>\nuniform mat3 uHeadRot;\nuniform vec3 uHeadPivot;\nuniform vec2 uNeck;\n" +
+                "uniform vec2 uHairY;\nuniform vec2 uHairZ;\nuniform vec2 uHairX;\nuniform float uHairOn;")
+              .replace("#include <project_vertex>",
+                "float msaHw = smoothstep(uNeck.x, uNeck.y, position.y);\n" +
+                // behind the neck (z below uHairZ.y), near the middle: hair
+                "float msaHair = uHairOn * smoothstep(uHairY.x, uHairY.y, position.y)\n" +
+                "  * (1.0 - smoothstep(uHairZ.x, uHairZ.y, position.z))\n" +
+                "  * (1.0 - smoothstep(uHairX.x, uHairX.y, abs(position.x)));\n" +
+                "msaHw = max(msaHw, msaHair);\n" +
+                "transformed = mix(transformed, uHeadPivot + uHeadRot * (transformed - uHeadPivot), msaHw);\n" +
+                "#include <project_vertex>");
+          };
+          mat.customProgramCacheKey = () => "msa-head";
+          mat.needsUpdate = true;
+        });
       });
-    });
+    };
+    bend();
 
     // yaw (turn), pitch (+ is a nod down), roll (tilt) - each on a spring
     const ax = { yaw: [0, 0, 0], pitch: [0, 0, 0], roll: [0, 0, 0] };   // value, velocity, target
     let gazeNext = 0, speakPoseNext = 0, brow = 0, browUntil = 0, open = 0, flashUntil = 0;
     const euler = new THREE.Euler(0, 0, 0, "YXZ"), m4 = new THREE.Matrix4();
+    // Avatar.pose(): the head held still at a set angle (tools/avatar-pose.html)
+    pose = (y, p, r) => { held = y == null ? null : [y * DEG, p * DEG, r * DEG]; };
     const rnd = (a, b) => a + Math.random() * (b - a);
     const side = () => (Math.random() < 0.5 ? -1 : 1);
     const aim = (y, p, r) => {
@@ -321,14 +401,16 @@ const Avatar = (function () {
       }
       // breathing and small unrest, more of it while speaking (and with the jaw)
       const live = said ? 1.6 : 1;
-      const yaw = ax.yaw[0] + live * (0.5 * Math.sin(T * 0.63) + 0.25 * Math.sin(T * 1.7 + 2)) * DEG;
+      const turn = (FIGURES[figure] || FIGURES.arjun).turn || 1;
+      const yaw = turn * (ax.yaw[0] + live * (0.5 * Math.sin(T * 0.63) + 0.25 * Math.sin(T * 1.7 + 2)) * DEG);
       const pitch = ax.pitch[0] + (0.35 * Math.sin(T * 1.3) + live * 0.2 * Math.sin(T * 0.47 + 1)) * DEG + open * 1.1 * DEG;
       const roll = ax.roll[0] + live * 0.35 * Math.sin(T * 0.41 + 4) * DEG;
-      euler.set(pitch, yaw, roll);
+      if (held) euler.set(held[1], held[0], held[2]);
+      else euler.set(pitch, yaw, roll);
       U.uHeadRot.value.setFromMatrix4(m4.makeRotationFromEuler(euler));
       // the shoulders follow the head a little, and breathe
-      R.model.rotation.y = yaw * 0.18;
-      R.model.rotation.z = roll * 0.12;
+      R.model.rotation.y = (held ? held[0] : yaw) * 0.18;
+      R.model.rotation.z = (held ? held[2] : roll) * 0.12;
       R.model.position.y = 0.0012 * Math.sin(T * 1.3);
 
       // brows: up for a question, a quick lift now and then when attentive
@@ -411,10 +493,26 @@ const Avatar = (function () {
     window.removeEventListener("voice-cue", onVoice);
     try { ta && ta.dispose(); } catch (e) {}
     ta = null; is3d = false; office3d = stage3d = null;
+    figure = urls = swapping = bend = pose = held = null;
     root = mouth = eyes = null;
   }
 
-  return { mount, setState, get, destroy };
+  /* The app's language changed: Sofia for Gujarati, Arjun otherwise */
+  function relocalize() { useFigure(); }
+
+  /* Checking a model's neck (tools/avatar-pose.html): hold the head at yaw,
+     pitch and roll in degrees; pose(null) lets it move again. figure(name)
+     shows that model whatever the language. Not used by the app. */
+  function poseHead(y, p, r) { if (pose) pose(y, p || 0, r || 0); return !!pose; }
+  function showFigure(name) {
+    if (!FIGURES[name]) return Promise.reject(new Error("no figure " + name));
+    if (!ta || !urls) return Promise.reject(new Error("the 3D avatar is not loaded"));
+    swapping = name;
+    return ta.setAvatar(urls[name]).then(() => { figure = name; bend && bend(); swapping = null; });
+  }
+
+  return { mount, setState, get, destroy, relocalize, FIGURES, pose: poseHead, figure: showFigure,
+           ready: () => is3d };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = { Avatar };

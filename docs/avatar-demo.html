@@ -14,7 +14,7 @@
   .speaking .av-frame{box-shadow:0 10px 26px rgba(36,71,196,.3),0 0 0 2.5px #2447c4}
   .av-frame img{width:100%;height:100%;object-fit:cover}
   /* Render the scene larger than the tile and crop to the face: more pixels on the face, closer framing */
-  #stage{position:absolute;width:var(--z,85%);height:var(--z,85%);left:50%;top:var(--y,15%);transform:translateX(-50%)}
+  .stage{position:absolute;width:var(--z,85%);height:var(--z,85%);left:50%;top:var(--y,15%);transform:translateX(-50%)}
   /* Blurred office behind the avatar - a home-office photo, lightly blurred like a video-call background */
   .office{position:absolute;inset:-14px;background:url(./office-bg.webp) center 38%/cover;filter:blur(2.5px)}
   .office::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 85%,rgba(255,255,255,.15),rgba(20,30,60,.12))}
@@ -34,17 +34,20 @@
   <h2>Interviewer tile — photo vs talking avatar</h2>
   <div class="row">
     <div><div class="avatar"><div class="av-frame"><img src="../interviewer.jpg" alt=""></div></div><small>Now (photo)</small></div>
-    <div><div class="avatar" id="tile"><div class="av-frame"><div class="office"></div><div id="stage"></div></div></div><small>Talking avatar (Arjun)</small></div>
+    <div><div class="avatar" id="tile"><div class="av-frame"><div class="office"></div><div class="stage" id="stage"></div></div></div><small>Talking avatar (<span id="whoName">Arjun</span>)</small></div>
+    <!-- Gujarati mode speaks with a female voice: Sofia, the female model closest to Arjun -->
+    <div><div class="avatar" id="tile2"><div class="av-frame"><div class="office"></div><div class="stage" id="stage2"></div></div></div><small>Gujarati voice (Sofia)</small></div>
   </div>
   <div>
     <button id="sample">▶ Sample question</button>
+    <button id="sample2">▶ Sample on Sofia</button>
     <label class="btn">Play an audio file… <input type="file" id="file" accept="audio/*" hidden></label>
     <button id="mic">Use microphone</button>
     <button id="stop">Stop</button>
   </div>
   <div>
     <small>Avatar:</small>
-    <select id="who"><option value="arjun" selected>Arjun</option><option value="male">Male</option><option value="omar">Omar</option><option value="kenji">Kenji</option></select>
+    <select id="who"><optgroup label="Male"><option value="arjun" selected>Arjun</option><option value="male">Male</option><option value="omar">Omar</option><option value="kenji">Kenji</option></optgroup><optgroup label="Female"><option value="sofia">Sofia</option><option value="maya">Maya</option><option value="zuri">Zuri</option><option value="freya">Freya</option><option value="eleanor">Eleanor</option><option value="female">Female</option></optgroup></select>
     <small>Zoom:</small>
     <select id="zoom"><option value="85|15" selected>Seated (head + shoulders)</option><option value="100|0">Full</option><option value="160|-2">Close</option><option value="200|-6">Face</option><option value="240|-14">Tight face</option></select>
   </div>
@@ -55,23 +58,31 @@
   import { AVATARS, TalkingAvatar } from "@interviewflowai/talking-avatar";
   const status = document.getElementById("status");
   const tile = document.getElementById("tile");
+  const tile2 = document.getElementById("tile2");
   const avatar = new TalkingAvatar({ container: document.getElementById("stage"), avatarUrl: AVATARS.arjun });
-  await avatar.ready;
+  const sofia = new TalkingAvatar({ container: document.getElementById("stage2"), avatarUrl: AVATARS.sofia });
+  await Promise.all([avatar.ready, sofia.ready]);
   status.textContent = "Ready.";
-  const stage = document.getElementById("stage");
   document.getElementById("zoom").onchange = e => {
     const [z, y] = e.target.value.split("|");
-    stage.style.setProperty("--z", z + "%"); stage.style.setProperty("--y", y + "%");
+    document.querySelectorAll(".stage").forEach(st => { st.style.setProperty("--z", z + "%"); st.style.setProperty("--y", y + "%"); });
     window.dispatchEvent(new Event("resize"));
   };
   document.getElementById("who").onchange = async e => {
     status.textContent = "Loading " + e.target.value + "…";
     await avatar.setAvatar(AVATARS[e.target.value]); status.textContent = "Ready.";
+    document.getElementById("whoName").textContent = e.target.selectedOptions[0].textContent;
   };
   document.getElementById("sample").onclick = async () => {
     status.textContent = "Speaking the sample question…"; speaking(true);
     try { await avatar.speak("./sample-question.wav"); } catch (err) { status.textContent = "Error: " + err.message; }
     speaking(false); status.textContent = "Ready.";
+  };
+  // The same clip on Sofia, to see her mouth move (the clip itself is a male voice)
+  document.getElementById("sample2").onclick = async () => {
+    status.textContent = "Sofia speaking the sample…"; tile2.classList.add("speaking");
+    try { await sofia.speak("./sample-question.wav"); } catch (err) { status.textContent = "Error: " + err.message; }
+    tile2.classList.remove("speaking"); status.textContent = "Ready.";
   };
   let micStream = null;
   const speaking = on => tile.classList.toggle("speaking", on);

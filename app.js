@@ -446,6 +446,7 @@ function relocalize() {
   paintLang();
   renderDash();
   Streak.relocalize();
+  Avatar.relocalize();         // Sofia in Gujarati, Arjun otherwise
   if (course) {
     renderBrief();
     paintRunHead();

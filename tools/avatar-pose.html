@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!-- MSA-VTC - check a 3D interviewer's neck (avatar.js FIGURES).
+     Holds the head at a set angle, larger than the app ever turns it, so a
+     wrong pivot or neck range shows: the chin sliding, the collar twisting,
+     hair tearing at neck height. Open it from the app's folder over a local
+     server (npx http-server . -p 8123), at /tools/avatar-pose.html.
+     Needs the internet, like the avatar in the app. Not part of the app. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MSA-VTC · Avatar neck check</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+  "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+  "@interviewflowai/talking-avatar": "https://cdn.jsdelivr.net/npm/@interviewflowai/talking-avatar@0.3.1/dist/index.js"
+} }
+</script>
+<style>
+  body{font-family:system-ui,sans-serif;background:#eef3fd;color:#101a33;margin:0;padding:22px;text-align:center}
+  /* The tile as in the app (index.html), at a size of your choice */
+  .avatar{width:var(--s,150px);height:var(--s,150px);margin:18px auto;position:relative}
+  .av-frame{position:absolute;inset:0;border-radius:26px;overflow:hidden;background:#e6ecfe;
+    box-shadow:0 10px 26px rgba(28,54,120,.16),0 0 0 1px rgba(255,255,255,.9)}
+  .av-photo{width:100%;height:100%;object-fit:cover;display:block}
+  .av-fallback,.av-ring,.av-ring2,.av-badge{display:none}
+  .av-office{position:absolute;inset:-14px;visibility:hidden;background:url(../docs/office-bg.webp) center 38%/cover;filter:blur(2.5px)}
+  .av-stage{position:absolute;width:85%;height:85%;left:50%;top:19%;transform:translateX(-50%);visibility:hidden}
+  .has-3d .av-office,.has-3d .av-stage{visibility:visible}
+  .has-3d .av-photo{display:none}
+  .ctl{display:grid;grid-template-columns:auto 1fr 3em;gap:6px 10px;max-width:420px;margin:0 auto;align-items:center;text-align:left}
+  select,button{font:inherit;padding:6px 10px;border-radius:9px;border:1px solid #c9d2ea;background:#fff}
+  #msg{min-height:20px;font-size:13px;color:#55657f}
+</style>
+</head>
+<body>
+  <h2>Interviewer neck check</h2>
+  <div>
+    <select id="who"></select>
+    <select id="size"><option value="150px">App size</option><option value="300px" selected>Large</option><option value="480px">Huge</option></select>
+    <button id="free">Let it move</button>
+  </div>
+  <div class="avatar" id="av"></div>
+  <div class="ctl">
+    <label for="yaw">Turn</label><input id="yaw" type="range" min="-30" max="30" value="0"><span id="yawV">0°</span>
+    <label for="pitch">Nod</label><input id="pitch" type="range" min="-20" max="20" value="0"><span id="pitchV">0°</span>
+    <label for="roll">Tilt</label><input id="roll" type="range" min="-20" max="20" value="0"><span id="rollV">0°</span>
+  </div>
+  <p id="msg">Loading…</p>
+  <p><small>The app turns the head up to about 9°, nods about 5° and tilts about 3.5°. Here it goes further, so faults show.</small></p>
+
+<script>window.AVATAR_PHOTO = "../interviewer.jpg";</script>
+<script src="../avatar.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  Object.keys(Avatar.FIGURES).forEach(n => $("who").add(new Option(n[0].toUpperCase() + n.slice(1), n)));
+  Avatar.mount($("av"));
+
+  function hold() {
+    ["yaw", "pitch", "roll"].forEach(k => { $(k + "V").textContent = $(k).value + "°"; });
+    Avatar.pose(+$("yaw").value, +$("pitch").value, +$("roll").value);
+  }
+  ["yaw", "pitch", "roll"].forEach(k => $(k).addEventListener("input", hold));
+  $("free").onclick = () => Avatar.pose(null);
+  $("size").onchange = e => {
+    $("av").style.setProperty("--s", e.target.value);
+    window.dispatchEvent(new Event("resize"));
+  };
+  $("size").onchange({ target: $("size") });
+  $("who").onchange = e => {
+    $("msg").textContent = "Loading " + e.target.value + "…";
+    Avatar.figure(e.target.value).then(() => { hold(); $("msg").textContent = "Ready."; },
+                                       err => { $("msg").textContent = err.message; });
+  };
+  (function wait() {
+    if (!Avatar.ready()) return setTimeout(wait, 300);
+    $("msg").textContent = "Ready.";
+    hold();
+  })();
+</script>
+</body>
+</html>
