@@ -44,7 +44,7 @@ const Avatar = (function () {
   let root = null, mouth = null, eyes = null, photoOk = true, state = "idle";
   let mouthTimer = null, blinkTimer = null;
 
-  /* ---------- TRIAL: 3D talking interviewer (Arjun, or Sofia in Gujarati) ----------
+  /* ---------- TRIAL: 3D talking interviewer (Arjun, or Sofia in Gujarati and Hindi) ----------
      Set TRY_3D to false (or delete this block and the import map in
      index.html) to go back to the photo. Needs the internet: the library and
      the model come from jsDelivr and avatars.talking-avatar.dev. If anything
@@ -73,8 +73,8 @@ const Avatar = (function () {
      0.3.1 in the import map. */
   const TRY_3D = true;
 
-  /* Who sits in the tile. In Gujarati the phones' voice is a woman's, so the
-     interviewer is Sofia; Arjun for English and Hindi. Both are from the same
+  /* Who sits in the tile. In Gujarati and Hindi the phones' voice is a
+     woman's, so the interviewer is Sofia; Arjun for English. Both are from the same
      generated set (avatars.talking-avatar.dev, MIT), so they look alike.
 
      Where each one's head turns, in the mesh's own units (measured from the
@@ -99,7 +99,8 @@ const Avatar = (function () {
              hair: { y: [-0.42, -0.29], z: [0.02, -0.06], x: [0.30, 0.37] }, turn: 0.8 }
   };
   function figureFor() {
-    return typeof getLang === "function" && getLang() === "gu" ? "sofia" : "arjun";
+    const lang = typeof getLang === "function" ? getLang() : "en";
+    return lang === "gu" || lang === "hi" ? "sofia" : "arjun";
   }
 
   let ta = null, is3d = false, said = null;     // said: the sentence being spoken
@@ -497,7 +498,7 @@ const Avatar = (function () {
     root = mouth = eyes = null;
   }
 
-  /* The app's language changed: Sofia for Gujarati, Arjun otherwise */
+  /* The app's language changed: Sofia for Gujarati and Hindi, Arjun for English */
   function relocalize() { useFigure(); }
 
   /* Checking a model's neck (tools/avatar-pose.html): hold the head at yaw,
