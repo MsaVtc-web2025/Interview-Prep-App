@@ -160,10 +160,13 @@ const Quiz = (function () {
     $("chapLead").textContent = t("quiz.loading");
     $("chapList").innerHTML = "";
     show("chapters");
+    const tok = showLoader("load.book", 250);           // app.js - only if it is slow
     needContent(c.id).then(() => {
+      hideLoader(tok);
       if (listCid !== c.id || $("scChapters").hidden) return;     // left meanwhile
       renderChapters();
     }, () => {
+      hideLoader(tok);
       if (listCid === c.id) $("chapLead").textContent = t("quiz.loadFail");
     });
   }
@@ -946,11 +949,13 @@ const Quiz = (function () {
 
   function openReport(cid, chId) {
     rep = { cid: cid, chId: chId };
+    const tok = showLoader("load.report", 250);         // app.js - only if it is slow
     needContent(cid).then(() => {
+      hideLoader(tok);
       if (!rep || rep.cid !== cid || rep.chId !== chId) return;
       if (!renderReport()) { openChapters(cid); return; }
       show("qreport");
-    }, () => openChapters(cid));
+    }, () => { hideLoader(tok); openChapters(cid); });
   }
 
   const BADGE = { right: "✓", partial: "½", wrong: "✗", skip: "–" };

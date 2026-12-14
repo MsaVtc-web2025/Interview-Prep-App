@@ -569,6 +569,8 @@ function armBack() {
 }
 
 window.addEventListener("popstate", () => {
+  // Back while "please wait" is up gives up waiting, and goes back as usual
+  if (loaderUp()) hideLoader();
   // The daily streak card is open: back closes it, like its Continue button
   if (Streak.isOpen()) { closeStreak(); return; }
   const up = BACK_TO[curScreen];
@@ -593,6 +595,50 @@ function toast(msg) {
     toastTimer = setTimeout(() => { el.hidden = true; }, 250);
   }, 2200);
 }
+
+/* ---------------- Please wait ----------------
+
+   A cover over the screen (#loader) while the next step waits on something
+   still coming in. showLoader(key, delay) puts it up with that i18n text
+   and returns a token. With a delay it only comes up if we are still waiting
+   then: from the phone's cache a book or a language takes a blink, and a
+   flash of "please wait" for that is only noise.
+
+   The token is also the wait's ticket: a newer showLoader, a hideLoader, or
+   the phone's back button (popstate, below) makes it stale, and loaderLive()
+   tells the waiting code that nobody is waiting for it any more. */
+let loaderTok = 0, loaderUpTimer = null, loaderOffTimer = null;
+
+function showLoader(key, delay) {
+  const tok = ++loaderTok;
+  clearTimeout(loaderUpTimer);
+  const up = () => {
+    if (tok !== loaderTok) return;
+    clearTimeout(loaderOffTimer);
+    const el = $("loader");
+    $("loaderMsg").textContent = t(key);
+    el.setAttribute("aria-busy", "true");
+    el.hidden = false;
+    requestAnimationFrame(() => { if (tok === loaderTok) el.classList.add("on"); });
+  };
+  if (delay) loaderUpTimer = setTimeout(up, delay); else up();
+  return tok;
+}
+
+/* With a token, only that wait's cover comes down - not a newer one */
+function hideLoader(tok) {
+  if (tok !== undefined && tok !== loaderTok) return;
+  loaderTok++;
+  clearTimeout(loaderUpTimer);
+  const el = $("loader");
+  el.classList.remove("on");
+  el.setAttribute("aria-busy", "false");
+  clearTimeout(loaderOffTimer);
+  loaderOffTimer = setTimeout(() => { el.hidden = true; }, 220);
+}
+
+function loaderLive(tok) { return tok === loaderTok; }
+function loaderUp() { return !$("loader").hidden; }
 
 /* ---------------- Consent screen ----------------
 
@@ -786,13 +832,20 @@ function startChapterQuiz(cid, chId) {
   // an assignment - so this is where a used-up chapter is turned away
   if (Quiz.triesLeft(cid, chId) <= 0) { toast(t("quiz.noTries", { n: Quiz.MAX_TRIES })); return; }
   Speech.prime();                 // a user tap - TTS has to be woken right here
+  // Up at once: openRun keeps it up until the interviewer is ready
+  const tok = showLoader("load.quiz");
   const go = () => {
-    if (!Quiz.begin(cid, chId)) return;
+    if (!loaderLive(tok)) return;                     // back was pressed meanwhile
+    if (!Quiz.begin(cid, chId)) { hideLoader(tok); return; }
     course = c;
     openRun();
   };
   if (getChapters(cid).length) go();
-  else needContent(cid).then(go, () => toast(t("quiz.loadFail")));
+  else needContent(cid).then(go, () => {
+    if (!loaderLive(tok)) return;
+    hideLoader(tok);
+    toast(t("quiz.loadFail"));
+  });
 }
 
 function openRun() {
@@ -801,7 +854,35 @@ function openRun() {
   show("run");
   Avatar.mount($("av"));
   renderProgress();
-  pickQuestion(false);
+
+  /* The first question is asked only once everything it needs is in: the
+     interviewer on screen (the 3D model comes from the internet the first
+     time), the phone's voices listed, and the screen drawn. Asking straight
+     away spoke over a blank or half-built tile. "Please wait" covers the
+     screen meanwhile - always, at least briefly, so the interview starts
+     from a calm, finished screen. Never longer than RUN_WAIT_MAX: on a very
+     slow line the interview starts with the photo, and the 3D interviewer
+     takes over when it arrives. */
+  const tok = showLoader(Quiz.on() ? "load.quiz" : "load.interview");
+  const ready = Promise.race([
+    Promise.all([Avatar.whenReady(), Speech.whenVoices()]),
+    wait(RUN_WAIT_MAX)
+  ]);
+  Promise.all([ready, wait(RUN_WAIT_MIN)])
+    .then(nextFrame)
+    .then(() => {
+      if (!loaderLive(tok) || curScreen !== "run") return;    // left meanwhile
+      hideLoader(tok);
+      pickQuestion(false);
+    });
+}
+
+const RUN_WAIT_MIN = 600, RUN_WAIT_MAX = 20000;
+function wait(ms) { return new Promise(res => setTimeout(res, ms)); }
+/* After the browser has drawn the screen (two frames: the one that lays it
+   out, and the one that paints it) */
+function nextFrame() {
+  return new Promise(res => requestAnimationFrame(() => requestAnimationFrame(() => res())));
 }
 
 /* The run screen's title, and the parts that differ in a chapter quiz: the
@@ -819,6 +900,7 @@ function paintRunHead() {
    answered - nothing the student did is thrown away. */
 function leaveCourse() {
 
+  if (loaderUp()) hideLoader();          // left while the interview was loading
   Speech.stopAll();
   if (Dictation.active()) Dictation.abort();
   Avatar.setState("idle");
@@ -1876,7 +1958,9 @@ function submitAccess() {
   b.textContent = t("acc.checking");
   $("accMsg").hidden = true;
   const details = { first: $("accFirst").value, last: $("accLast").value, mobile: $("accMobile").value };
+  const tok = showLoader("load.code", 300);
   Access.enter($("accCode").value, details).then(r => {
+    hideLoader(tok);
     b.disabled = false;
     b.textContent = t("btn.continue");
     if (!r.ok) {
@@ -2122,7 +2206,9 @@ LANG_PICKERS.forEach(id =>
       Speech.stopAll();
       if (Dictation.active()) Dictation.abort();
       // Gujarati and Hindi load on first use (i18n.js loadLang) - from the cache, so offline too
+      const tok = showLoader("load.lang", 250);
       loadLang(b.getAttribute("data-l")).then(got => {
+        hideLoader(tok);
         state.settings.lang = got;
         save();
         relocalize();
@@ -2434,6 +2520,7 @@ $("btnStreakGo").addEventListener("click", closeStreak);
 function boot(lang) {
   state.settings.lang = lang;
   setLang(lang);
+  hideLoader();          // the start-up "please wait" in index.html
   applyI18n();
   paintLang();
   paintSettings();

@@ -30,9 +30,27 @@ const Speech = (function () {
   let speakToken = 0;          // each new speak() cancels the previous one
   let watchdog = null;
 
+  let voicesSettled = !synth;  // the list is in, or we have stopped waiting for it
+  let voiceWaiters = [];
+
   function refreshVoices() {
     if (!synth) return;
     try { voices = synth.getVoices() || []; } catch (e) { voices = []; }
+    if (voices.length) settleVoices();
+  }
+
+  function settleVoices() {
+    voicesSettled = true;
+    const w = voiceWaiters; voiceWaiters = [];
+    w.forEach(f => f());
+  }
+
+  /* Resolves once the phone has listed its voices - or after the few seconds
+     we poll for them (below), on a phone that has none. Asking before then
+     picks no voice: the question is read in English, or not at all. */
+  function whenVoices() {
+    if (voicesSettled) return Promise.resolve();
+    return new Promise(res => voiceWaiters.push(res));
   }
 
   if (synth) {
@@ -46,7 +64,7 @@ const Speech = (function () {
     let tries = 0;
     const poll = setInterval(() => {
       refreshVoices();
-      if (voices.length || ++tries > 10) clearInterval(poll);
+      if (voices.length || ++tries > 10) { clearInterval(poll); settleVoices(); }
     }, 400);
   }
 
@@ -739,7 +757,7 @@ const Speech = (function () {
 
   return {
     // speaking
-    speak, cancelSpeech, isSpeaking, prime, hasVoice, voiceFor, voiceIsOffline, supported, toChunks, plainForVoice,
+    speak, cancelSpeech, isSpeaking, prime, whenVoices, hasVoice, voiceFor, voiceIsOffline, supported, toChunks, plainForVoice,
     voicesFor, gender, setChooser,
     // listening
     listen, stopListen, isListening, micSupported,

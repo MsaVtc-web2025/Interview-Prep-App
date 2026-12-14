@@ -109,6 +109,10 @@ const Avatar = (function () {
   let pose = null, held = null;                 // a head held at a set angle - for checking a neck
   let office3d = null, stage3d = null;          // kept and moved into each new tile
   let gestures = [];                            // {ms, kind} on the library's clock
+  let loading3d = false, photoBusy = false;     // still coming in - see whenReady()
+  let swapFailed = {};                          // figure -> when it last failed to load
+  const SWAP_RETRY_MS = 60000;
+  let waiters = [];
 
   const LATIN = { a: 1, e: 4, i: 6, y: 6, o: 3, u: 7, w: 7,
     p: 21, b: 21, m: 21, f: 18, v: 18, s: 15, z: 15, c: 15, x: 15,
@@ -195,8 +199,9 @@ const Avatar = (function () {
 
     /* A new interview re-mounts the tile: move the avatar already on screen
        into it instead of building another (each one holds a WebGL context,
-       and a phone only has a handful). */
-    if (ta && stage3d) {
+       and a phone only has a handful). The same while the first one is
+       still loading - leaving and coming back must not start a second. */
+    if (stage3d) {
       frame.insertBefore(office3d, ring);
       frame.insertBefore(stage3d, ring);
       if (is3d) root.classList.add("has-3d");
@@ -212,6 +217,7 @@ const Avatar = (function () {
     frame.insertBefore(stage, ring);
 
     let THREE = null;
+    loading3d = true;
     Promise.all([import("@interviewflowai/talking-avatar"), import("three")])
       .then(([m, three]) => {
         THREE = three;
@@ -237,7 +243,8 @@ const Avatar = (function () {
         try { ta && ta.dispose(); } catch (x) {}
         ta = null; office3d = stage3d = null;
         office.remove(); stage.remove();
-      });
+      })
+      .then(() => { loading3d = false; settle(); });
 
     /* The mouth runs on the library's audio clock, which a browser only
        starts after a tap. Open it on the first tap or key press. */
@@ -259,20 +266,45 @@ const Avatar = (function () {
 
   /* The model on screen is swapped for the other one when the language
      changes (the library's setAvatar - same renderer, new model and
-     materials). Goes once the new one is drawn; never two swaps at a time. */
+     materials). Goes once the new one is drawn; never two swaps at a time.
+     One that failed (offline, the model's server down) keeps the interviewer
+     already on screen and is not tried again for a minute: retrying at once
+     looped without end, and held "please wait" up for the whole time. */
   function useFigure() {
     if (!ta || !is3d || !urls || swapping) return;
     const want = figureFor();
     if (want === figure) return;
+    if (swapFailed[want] && Date.now() - swapFailed[want] < SWAP_RETRY_MS) return;
     swapping = want;
     ta.setAvatar(urls[want])
       .then(() => {
         figure = want;
+        delete swapFailed[want];
         try { bend && bend(); } catch (e) { console.warn("[avatar 3d] no head motion:", e); }
         apply3dState();
       })
-      .catch(e => console.warn("[avatar 3d] could not change the interviewer:", e))
-      .then(() => { swapping = null; useFigure(); });   // changed again meanwhile?
+      .catch(e => {
+        swapFailed[want] = Date.now();
+        console.warn("[avatar 3d] could not change the interviewer:", e);
+      })
+      .then(() => { swapping = null; useFigure(); settle(); });   // changed again meanwhile?
+  }
+
+  /* Resolves once the interviewer is on screen and will not change under the
+     student: the 3D model is drawn (or has failed, leaving the photo), no
+     swap to the other interviewer is under way, and the photo has loaded or
+     failed. app.js waits on this behind "Please wait" before the first
+     question is asked - a question asked over a half-built tile was the
+     avatar appearing mid-sentence, or not at all. */
+  function busy() { return loading3d || !!swapping || photoBusy; }
+  function settle() {
+    if (busy()) return;
+    const w = waiters; waiters = [];
+    w.forEach(f => f());
+  }
+  function whenReady() {
+    if (!busy()) return Promise.resolve();
+    return new Promise(res => waiters.push(res));
   }
 
   function attachMotion(THREE) {
@@ -440,6 +472,12 @@ const Avatar = (function () {
     /* Fall back to the drawn face if the photo fails to load */
     img.addEventListener("error", useFallback);
     if (img.complete && img.naturalWidth === 0) useFallback();
+    if (!img.complete) {
+      photoBusy = true;
+      const done = () => { photoBusy = false; settle(); };
+      img.addEventListener("load", done);
+      img.addEventListener("error", done);
+    }
 
     scheduleBlink();
     return root;
@@ -496,6 +534,8 @@ const Avatar = (function () {
     ta = null; is3d = false; office3d = stage3d = null;
     figure = urls = swapping = bend = pose = held = null;
     root = mouth = eyes = null;
+    loading3d = photoBusy = false;
+    settle();
   }
 
   /* The app's language changed: Sofia for Gujarati and Hindi, Arjun for English */
@@ -513,7 +553,7 @@ const Avatar = (function () {
   }
 
   return { mount, setState, get, destroy, relocalize, FIGURES, pose: poseHead, figure: showFigure,
-           ready: () => is3d };
+           ready: () => is3d, whenReady, busy };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = { Avatar };
