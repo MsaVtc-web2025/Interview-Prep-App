@@ -176,9 +176,30 @@ journalctl -u vtc-quick-tunnel -f      # wait for "Worker interview-judge now us
 
 Stop any quick tunnel still running by hand (`tmux` or a terminal) first.
 
+**It looks after itself:**
+- A failed update is tried again every minute until it works, and the log
+  shows Cloudflare's or curl's own error, with a hint (clock, token, no
+  internet).
+- Every 5 minutes it checks the address. If vLLM answers on the desktop but
+  not through the tunnel 3 times running (after sleep or a lost connection),
+  it stops cloudflared, and systemd starts a new tunnel with a new address.
+  It leaves the tunnel alone when vLLM itself is down, and when the address
+  never answered from the desktop (a network that blocks trycloudflare.com).
+- Timings can be changed in `/etc/vtc-tunnel.env`: `RETRY_EVERY=60`,
+  `CHECK_EVERY=300`, `FAILS_BEFORE_RESTART=3` (seconds, seconds, count).
+
 **Check after a reboot:** `journalctl -u vtc-quick-tunnel | grep vtc-tunnel`
-shows each address and whether the Worker took it. "FAILED to update" means
-the token or account ID is wrong.
+shows each address and whether the Worker took it. "FAILED to update" lines
+give the reason; "the clock is not synced" means turn on time sync
+(`sudo timedatectl set-ntp true`), since Cloudflare refuses a clock that is
+far off.
+
+**After changing `quick-tunnel.sh`:**
+
+```bash
+sudo install -m 755 quick-tunnel.sh /usr/local/bin/vtc-quick-tunnel.sh
+sudo systemctl restart vtc-quick-tunnel
+```
 
 **When the domain arrives:** `sudo systemctl disable --now vtc-quick-tunnel`,
 add the `llm` route to the named tunnel `vtc-llm`, and set `VLLM_URL` once.
