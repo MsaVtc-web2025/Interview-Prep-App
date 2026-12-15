@@ -70,7 +70,8 @@ set_worker_url() {
     log "$url answers 401 - vLLM is behind it"
   else
     log "$url answers $code from here - setting it anyway (this network may block" \
-        "trycloudflare.com); the dead-tunnel check is off for this address"
+        "trycloudflare.com, or vLLM is still loading); the dead-tunnel check" \
+        "starts once it answers 401"
   fi
 
   while [ "$(current_url)" = "$url" ]; do
@@ -102,12 +103,22 @@ set_worker_url() {
 
 # Stops cloudflared when the tunnel is dead but vLLM is fine, so systemd
 # starts a new tunnel. Restarting would not help when vLLM itself is down,
-# and nothing can be judged when the address never answered from here.
+# and nothing can be judged until the address has answered from here once.
 watchdog() {
   local cf_pid="$1" fails=0 url code local_code
   while sleep "$CHECK_EVERY"; do
     url=$(current_url)
-    if [ -z "$url" ] || [ ! -e "$RUN/checkable" ]; then fails=0; continue; fi
+    if [ -z "$url" ]; then fails=0; continue; fi
+    if [ ! -e "$RUN/checkable" ]; then
+      # Not seen through the tunnel yet - often vLLM still loading the model
+      # after a reboot. Once it answers, this address is checked too.
+      fails=0
+      if [ "$(status_of "$url" 15)" = "401" ] && [ "$(current_url)" = "$url" ]; then
+        touch "$RUN/checkable"
+        log "$url answers 401 now - the dead-tunnel check is on for it"
+      fi
+      continue
+    fi
     code=$(status_of "$url" 15)
     if [ "$code" = "401" ]; then fails=0; continue; fi
     local_code=$(status_of "$VLLM_LOCAL")

@@ -183,8 +183,10 @@ Stop any quick tunnel still running by hand (`tmux` or a terminal) first.
 - Every 5 minutes it checks the address. If vLLM answers on the desktop but
   not through the tunnel 3 times running (after sleep or a lost connection),
   it stops cloudflared, and systemd starts a new tunnel with a new address.
-  It leaves the tunnel alone when vLLM itself is down, and when the address
-  never answered from the desktop (a network that blocks trycloudflare.com).
+  It leaves the tunnel alone when vLLM itself is down, and until the address
+  has answered from the desktop once (vLLM still loading after a reboot, or a
+  network that blocks trycloudflare.com); the check starts by itself as soon
+  as it answers.
 - Timings can be changed in `/etc/vtc-tunnel.env`: `RETRY_EVERY=60`,
   `CHECK_EVERY=300`, `FAILS_BEFORE_RESTART=3` (seconds, seconds, count).
 
