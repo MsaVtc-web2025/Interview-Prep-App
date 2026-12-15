@@ -177,7 +177,6 @@ const Quiz = (function () {
     const chs = getChapters(c.id), saved = store(c.id);
     $("chapIcon").textContent = c.icon;
     $("chapName").textContent = tCourse(c, "name");
-    paintQuizModes();                  // app.js
     // Questions not translated yet are asked in Gujarati - say so up front
     $("chapLead").textContent = t("quiz.chLead", { n: chs.length }) +
       (untranslated(chs, getLang()) ? " " + t("quiz.bookGu") : "");

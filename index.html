@@ -879,9 +879,6 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
 .box li{margin-bottom:4px}
 
 /* Chapter quiz answer modes */
-.seg.qmode button{font-size:12.5px;line-height:1.2}
-.qmodeD{font-size:13px;color:var(--muted);margin:8px 2px 14px;line-height:1.45}
-.qmbadge{background:#e6f6ee;color:var(--good);font-weight:700;white-space:nowrap}
 .mcq{display:flex;flex-direction:column;gap:9px;margin-top:6px}
 .mcq button{
   text-align:left;border:1.5px solid var(--line);background:#fff;border-radius:14px;
@@ -1184,7 +1181,6 @@ body.stkopen{overflow:hidden}
   .tabinner{background:rgba(26,34,54,.82);border-color:rgba(255,255,255,.08);box-shadow:0 10px 28px rgba(0,0,0,.4)}
   .aibadge{background:#2c2550;color:#c9bcff} .aibadge.off{background:#262d3d;color:#b3bdd0}
   .astate,.rbadge,.repcnt .skip{background:#262d3d;color:#b3bdd0} .repcnt .skip b{color:#b3bdd0}
-  .qmbadge{background:#163a2c}
   .mcq button{background:#1a2236} .mcq button .k{background:#22305a}
   .rrow{border-left-color:#3a455e}
   .toast span{background:rgba(231,236,246,.95);color:#101a33}
@@ -1539,12 +1535,6 @@ body.stkopen{overflow:hidden}
         <p id="chapLead"></p>
       </div>
     </div>
-    <!-- How the student answers this trade's chapters (state.settings.qmode) -->
-    <div class="seg qmode" id="qmodeSeg" role="group" data-i18n-aria="qmode.label" aria-label="How to answer">
-      <button data-q="normal"><span aria-hidden="true">🎤</span> <span data-i18n="qmode.normal">Speak or type</span></button>
-      <button data-q="mcq"><span aria-hidden="true">☑</span> <span data-i18n="qmode.mcq">Multiple choice</span></button>
-    </div>
-    <p class="qmodeD" id="qmodeD"></p>
     <div id="chapList"></div>
   </div>
 </div>
@@ -1627,7 +1617,6 @@ body.stkopen{overflow:hidden}
       <svg class="svi" aria-hidden="true"><use href="#i-back"/></svg>
     </button>
     <h1 id="runName" class="mid">—</h1>
-    <span class="pill qmbadge" id="qmBadge" hidden></span>
     <span class="pill" id="runProg">0/0</span>
   </div>
 

@@ -27,7 +27,7 @@ function newCid() {
    counts words, and most students never open the settings at all. */
 /* rate 0.75 ("Slow"): the setting's own hint says to keep it on Slow for
    beginners, and every new student is one. Saved settings keep their choice. */
-const DEFAULTS = { hands: false, ask: true, speakFb: true, rate: 0.75, silence: 3000, lang: "en", ai: true, dflt2: true, track: "", pmode: "chapter", qmode: "normal" };
+const DEFAULTS = { hands: false, ask: true, speakFb: true, rate: 0.75, silence: 3000, lang: "en", ai: true, dflt2: true, track: "", pmode: "chapter" };
 
 /* The consent screen (scConsent) is shown once, before anything else, and
    says what leaves the phone: the recording of a spoken answer to the AI
@@ -760,30 +760,15 @@ function resumeInterview() {
 /* A chapter of the book, from the chapter list or "Try again" on the report
    card. It opens straight on the first question - the student picked the
    chapter themselves, so there is nothing to brief. */
-/* ---------------- Chapter quiz answer modes ----------------
-   normal - speak or type, the mic stays open until the student taps
-   mcq    - four answers to tap: for a phone whose mic does not work well
-   (A hands-free mode was tried and taken out, 2026-11-02; a saved "hands"
-   reads as normal.) */
-const QMODES = ["normal", "mcq"];
-function quizMode() { return Quiz.on() && QMODES.indexOf(state.settings.qmode) >= 0 ? state.settings.qmode : "normal"; }
+/* ---------------- Chapter quiz answer mode ----------------
+   A chapter quiz is always multiple choice: four answers to tap, no mic.
+   (Speak or type, and the switch between them, were taken out 2026-12-15;
+   a saved settings.qmode is ignored.) The interview stays speak or type. */
+function quizMode() { return Quiz.on() ? "mcq" : "normal"; }
 
-function paintQuizModes() {
-  const m = QMODES.indexOf(state.settings.qmode) >= 0 ? state.settings.qmode : "normal";
-  Array.prototype.forEach.call($("qmodeSeg").children, b => {
-    const on = b.getAttribute("data-q") === m;
-    b.classList.toggle("on", on);
-    b.setAttribute("aria-pressed", on ? "true" : "false");
-  });
-  $("qmodeD").textContent = t("qmode." + m + "D");
-}
-
-/* The badge on the quiz screen, and which parts of the answer card show */
+/* Which parts of the answer card show */
 function paintQuizModeUi() {
-  const m = quizMode();
-  $("qmBadge").hidden = m === "normal";
-  $("qmBadge").textContent = m === "mcq" ? "☑ " + t("qmode.mcq") : "";
-  const mcq = m === "mcq";
+  const mcq = quizMode() === "mcq";
   $("inModeSeg").hidden = mcq;
   $("ansLabel").hidden = mcq;
   $("heard").hidden = mcq || inputMode === "type";
@@ -2022,13 +2007,6 @@ function switchStudent() {
   });
 }
 
-$("qmodeSeg").addEventListener("click", ev => {
-  const b = ev.target.closest("button[data-q]");
-  if (!b) return;
-  state.settings.qmode = b.getAttribute("data-q");
-  save();
-  paintQuizModes();
-});
 $("mcqBox").addEventListener("click", ev => {
   const b = ev.target.closest("button[data-i]");
   if (b) chooseMcq(+b.getAttribute("data-i"));
@@ -2310,16 +2288,25 @@ $("btnRepeat").addEventListener("click", () => {
     sayQuestion(++askGen);
     return;
   }
-  Speech.stopListen(true);
+  /* Both engines, not just the phone's recognition: in the interview the
+     answer is usually being recorded (Dictation). Left running, it recorded
+     the question being read out, and the mic "opening" again afterwards found
+     it already open - no onLive, so the screen stayed on "opening the mic"
+     and the student could not answer. The answer starts afresh after the
+     replay. */
+  stopListening();
+  $("heard").textContent = "";
   setPhase("asking");
   /* Through sayQuestion, on the same generation counter as askQuestion. Repeating
      while the question is still being asked cancels that ask, and a cancelled ask
      that still held the current generation would fall back to English on top of
      this one - the same fault as skipping mid-sentence. */
   const gen = ++askGen;
-  sayQuestion(gen).then(spoken => {
+  sayQuestion(gen).then(() => {
     if (gen !== askGen || phase !== "asking") return;
-    if (!spoken) { setPhase("ready"); return; }
+    /* The student asked to hear it and was answering already, so the mic opens
+       again whether or not the phone reported the replay as heard - unlike the
+       first ask (afterAsking), where a silent phone must not start recording. */
     if (inputMode === "speak" && canListen()) beginListen();
     else setPhase("ready");
   });
