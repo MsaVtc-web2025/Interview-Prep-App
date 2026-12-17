@@ -204,28 +204,6 @@ function trackCourse() {
   return c && c.mode === "technical" ? c : null;
 }
 
-/* A trade with a book but no interview questions yet (Fitter) is in the
-   Chapter Quiz only, so it gets no interview tile */
-function visibleCourses() {
-  const tc = trackCourse();
-  const asked = COURSES.filter(c => c.questions.length);
-  return tc ? asked.filter(c => c.mode === "interview" || c === tc) : asked;
-}
-
-/* The two modes at the top of the practice tab - the book's chapters, or the
-   mock interview. Chapter Quiz comes first and is the default. */
-function practiceMode() { return state.settings.pmode === "interview" ? "interview" : "chapter"; }
-
-function paintPracticeMode() {
-  const m = practiceMode();
-  Array.prototype.forEach.call($("pmodeSeg").children, b => {
-    const on = b.getAttribute("data-m") === m;
-    b.classList.toggle("on", on);
-    b.setAttribute("aria-selected", on ? "true" : "false");
-  });
-  $("pracLead").textContent = t(m === "chapter" ? "quiz.lead" : "prac.lead");
-}
-
 /* ---------------- Assigned chapters ----------------
 
    What the instructor gave this student's batch (admin.html -> Assign a
@@ -283,29 +261,11 @@ function paintAssignments() {
   });
 }
 
+/* The Practice tab is the roadmap (roadmap.js): one category at a time, its
+   book's chapters and then its interview quiz */
 function renderTiles() {
-  paintPracticeMode();
   paintAssignments();
-  if (practiceMode() === "chapter") { Quiz.renderTrades($("tiles")); return; }
-
-  $("tiles").innerHTML = visibleCourses().map(c => {
-    const i = COURSES.indexOf(c);    // keeps each course's colour fixed
-    const b = bucket(c.id);
-    const n = b.history.length;
-    const avg = n ? (b.history.reduce((a, e) => a + e.overall, 0) / n) : 0;
-    const meta = n
-      ? '<div class="mt done">' + esc(t("tile.done", { n: n, a: avg.toFixed(1) })) + "</div>"
-      : '<div class="mt">' + esc(t("tile.questions", { n: c.questions.length })) + "</div>";
-    // Pastel colour behind the emoji - cycles with the course's position
-    return '<button class="tile" data-id="' + esc(c.id) + '">' +
-      '<div class="chip t' + (i % 8 + 1) + '">' + esc(c.icon) + "</div>" +
-      '<div class="nm">' + esc(tCourse(c, "name")) + "</div>" +
-      '<div class="tg">' + esc(tCourse(c, "tagline")) + "</div>" + meta + "</button>";
-  }).join("");
-
-  Array.prototype.forEach.call($("tiles").querySelectorAll(".tile"), el => {
-    el.addEventListener("click", () => openCourse(el.getAttribute("data-id")));
-  });
+  Roadmap.render();
 }
 
 /* The weakest criterion. Pass mode to get the technical course's label. */
@@ -471,7 +431,7 @@ function relocalize() {
   if (!$("scProfile").hidden) paintSettings();
   if (!$("scConsent").hidden) paintConsent();
   if (!$("scWelcome").hidden) paintTrackSelect();
-  if (!$("scChapters").hidden) Quiz.renderChapters();
+  Roadmap.relocalize();
   if (!$("scQuizReport").hidden) Quiz.renderReport();
   if (!$("scSummary").hidden) renderSummary();
   if (!$("scNotes").hidden) renderNotes();
@@ -488,7 +448,7 @@ const SC_ID = {
   access: "scAccess", consent: "scConsent",
   splash: "scSplash", welcome: "scWelcome", stats: "scStats", practice: "scPractice",
   brief: "scBrief", run: "scRun", profile: "scProfile", help: "scHelp",
-  chapters: "scChapters", qreport: "scQuizReport", summary: "scSummary",
+  qreport: "scQuizReport", summary: "scSummary",
   notes: "scNotes"
 };
 /* The three tabs with the bottom bar - the bar hides on every other screen */
@@ -502,6 +462,7 @@ function show(which) {
   // And until the student has seen what leaves the phone, the consent screen
   if (which !== "access" && which !== "consent" && !consentGiven()) which = "consent";
   if (which === "consent") paintConsent();
+  Roadmap.closeSheet();       // a sheet never outlives its screen
   Object.keys(SC_ID).forEach(s => { $(SC_ID[s]).hidden = s !== which; });
   curScreen = which;
   armBack();                  // keep the phone's back button inside the app
@@ -559,7 +520,6 @@ const BACK_TO = {
   brief:   () => leaveCourse(),      // same as $("btnBriefBack")
   run:     () => leaveCourse(),      // same as $("btnBack")
   help:    () => show("profile"),    // same as $("btnHelpBack")
-  chapters: () => goTab("practice"), // same as $("btnChapBack")
   qreport: () => Quiz.backToChapters(),  // same as $("btnRepBack")
   summary: () => leaveSummary(),         // same as $("btnSumBack")
   notes:   () => leaveNotes()            // same as $("btnNotesBack")
@@ -578,6 +538,8 @@ window.addEventListener("popstate", () => {
   if (loaderUp()) hideLoader();
   // The daily streak card is open: back closes it, like its Continue button
   if (Streak.isOpen()) { closeStreak(); return; }
+  // The roadmap's sheet is open: back closes it
+  if (Roadmap.isSheetOpen()) { Roadmap.closeSheet(); return; }
   const up = BACK_TO[curScreen];
   if (up) { up(); return; }          // up() -> show() -> armBack() pushes it again
   // A root screen - we do not push again, so the next back press exits the app
@@ -2337,14 +2299,7 @@ $("btnSkip").addEventListener("click", () => {
   skipQuestion();
 });
 
-/* The two practice modes, and the chapter quiz's own screens */
-Array.prototype.forEach.call($("pmodeSeg").children, b =>
-  b.addEventListener("click", () => {
-    state.settings.pmode = b.getAttribute("data-m");
-    save();
-    renderTiles();
-  }));
-$("btnChapBack").addEventListener("click", () => goTab("practice"));
+/* The chapter quiz's own screens */
 $("btnRepBack").addEventListener("click", () => Quiz.backToChapters());
 $("btnRepAgain").addEventListener("click", () => Quiz.again());
 $("btnRepDone").addEventListener("click", () => Quiz.backToChapters());

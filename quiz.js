@@ -121,91 +121,15 @@ const Quiz = (function () {
 
   const pctColor = p => colorFor(p / 10);
 
-  /* ---------------- Practice tab: the trades ---------------- */
-
-  /* Same tiles as the interview mode, but only the trades - and a trade whose
-     book has not been added yet says so instead of opening an empty list. */
-  function renderTrades(el) {
-    const tc = trackCourse();
-    const list = COURSES.filter(c => c.mode === "technical" && (!tc || c === tc));
-    el.innerHTML = list.map(c => {
-      const i = COURSES.indexOf(c);    // keeps each course's colour fixed
-      const n = chapterCount(c.id);       // from content-index.js until the book is loaded
-      const meta = n
-        ? '<div class="mt">' + esc(t("quiz.nChapters", { n: n })) + "</div>"
-        : '<div class="mt soon">' + esc(t("quiz.soon")) + "</div>";
-      return '<button class="tile" data-id="' + esc(c.id) + '"' + (n ? "" : " disabled") + ">" +
-        '<div class="chip t' + (i % 8 + 1) + '">' + esc(c.icon) + "</div>" +
-        '<div class="nm">' + esc(tCourse(c, "name")) + "</div>" +
-        '<div class="tg">' + esc(tCourse(c, "tagline")) + "</div>" + meta + "</button>";
-    }).join("");
-
-    Array.prototype.forEach.call(el.querySelectorAll(".tile:not([disabled])"), b => {
-      b.addEventListener("click", () => openChapters(b.getAttribute("data-id")));
-    });
-  }
-
   /* ---------------- The chapter list ---------------- */
 
-  /* The book is loaded the first time it is opened (courses.js needContent).
-     From the phone's cache that is a blink; on a first visit with no cache it
-     is a download, so the screen opens at once and says it is loading. */
+  /* A trade's chapters. They are drawn on the Practice tab now (roadmap.js),
+     which also loads the book the first time it is opened. */
   function openChapters(cid) {
     const c = getCourse(cid || listCid);
     if (!c || !hasBook(c.id)) { goTab("practice"); return; }
     listCid = c.id;
-    if (getChapters(c.id).length) { renderChapters(); show("chapters"); return; }
-    $("chapIcon").textContent = c.icon;
-    $("chapName").textContent = tCourse(c, "name");
-    $("chapLead").textContent = t("quiz.loading");
-    $("chapList").innerHTML = "";
-    show("chapters");
-    const tok = showLoader("load.book", 250);           // app.js - only if it is slow
-    needContent(c.id).then(() => {
-      hideLoader(tok);
-      if (listCid !== c.id || $("scChapters").hidden) return;     // left meanwhile
-      renderChapters();
-    }, () => {
-      hideLoader(tok);
-      if (listCid === c.id) $("chapLead").textContent = t("quiz.loadFail");
-    });
-  }
-
-  function renderChapters() {
-    const c = getCourse(listCid);
-    if (!c) return;
-    const chs = getChapters(c.id), saved = store(c.id);
-    $("chapIcon").textContent = c.icon;
-    $("chapName").textContent = tCourse(c, "name");
-    // Questions not translated yet are asked in Gujarati - say so up front
-    $("chapLead").textContent = t("quiz.chLead", { n: chs.length }) +
-      (untranslated(chs, getLang()) ? " " + t("quiz.bookGu") : "");
-
-    $("chapList").innerHTML = chs.map(ch => {
-      const r = saved[ch.id];
-      const last = r && r.n
-        ? '<div class="chlast"><span style="color:' + pctColor(r.pct) + '">' +
-            esc(t("quiz.last", { p: r.pct })) + "</span>" +
-            '<button class="mini" data-rep="' + esc(ch.id) + '">' + esc(t("quiz.viewReport")) + "</button></div>"
-        : "";
-      // A chapter with no attempts left cannot be started; its report card
-      // (the button beside it) still opens
-      const spent = triesLeft(c.id, ch.id) <= 0;
-      return '<div class="chrow' + (spent ? " spent" : "") + '">' +
-        '<button class="chgo" data-ch="' + esc(ch.id) + '"' + (spent ? " disabled" : "") + ">" +
-          '<span class="no">' + esc(ch.no) + "</span>" +
-          '<span class="tx"><span class="nm' + (chTitleIsGu(ch) ? " guscript" : "") + '">' + esc(chTitle(ch)) + "</span>" +
-          '<span class="mt">' + esc(t("tile.questions", { n: ch.qs.length }) + " · " + triesLabel(c.id, ch.id)) + "</span></span>" +
-          '<svg class="svi sm" aria-hidden="true"><use href="#i-next"/></svg>' +
-        "</button>" + last + "</div>";
-    }).join("");
-
-    Array.prototype.forEach.call($("chapList").querySelectorAll("[data-ch]"), b => {
-      b.addEventListener("click", () => startChapterQuiz(listCid, b.getAttribute("data-ch")));
-    });
-    Array.prototype.forEach.call($("chapList").querySelectorAll("[data-rep]"), b => {
-      b.addEventListener("click", () => openReport(listCid, b.getAttribute("data-rep")));
-    });
+    Roadmap.open(c.id);
   }
 
   /* ---------------- Running a chapter ---------------- */
@@ -1139,8 +1063,10 @@ const Quiz = (function () {
   return {
     on, begin, next, current, choices, progress, atLast, title,
     mark, record, skip, showResult, speak, relocalize, finish,
-    renderTrades, openChapters, renderChapters, openReport, renderReport,
+    openChapters, openReport, renderReport,
     again, backToChapters, drop, chapterName, shareReport, triesLeft, MAX_TRIES, recover,
+    // the Practice roadmap (roadmap.js) draws the chapters with these
+    chTitle, chTitleIsGu, triesLabel, untranslated,
     // for tools/test.js - the offline checker, run headless over every book answer
     _test: { offline, versions, words }
   };

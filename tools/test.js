@@ -121,7 +121,7 @@ const STR = lang.run("STRINGS");
   // Every key the page or the scripts name literally exists
   const html = read("index.html");
   const htmlKeys = Array.from(html.matchAll(/data-i18n(?:-ph|-aria)?="([^"]+)"/g), m => m[1]);
-  const js = ["app.js", "quiz.js", "stats.js", "streak.js", "scoring.js", "judge.js", "access.js"].map(read).join("\n");
+  const js = ["app.js", "quiz.js", "stats.js", "streak.js", "roadmap.js", "scoring.js", "judge.js", "access.js"].map(read).join("\n");
   // Only a complete key: one followed by `+` ("ai.chip" + state) is built at run time
   const jsKeys = Array.from(js.matchAll(/\bt(?:In\([^,]+,)?\(\s*"([a-zA-Z][\w.]*\.[\w.]+)"\s*[,)]/g), m => m[1]);
   const unknown = [...new Set(htmlKeys.concat(jsKeys))].filter(k => !(k in STR.en));

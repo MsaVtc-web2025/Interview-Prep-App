@@ -1129,6 +1129,161 @@ body.stkopen{overflow:hidden}
   .stkdbox{border-radius:28px;min-height:min(720px,92vh);box-shadow:0 24px 60px rgba(16,26,51,.3)}
 }
 
+
+/* ---------- Practice roadmap (roadmap.js) ----------
+   From the roadmap design: royal #2e4bc6 (lip #1e3599), emerald #1a8a6a
+   (lip #126950), amber #f28c28 (lip #c96b12), not-started #e6ecf5 (lip
+   #cfd8e8). The nodes are pressable coins: a solid "lip" shadow below that
+   shrinks as they are pressed. */
+.pbar{flex-wrap:wrap;row-gap:10px;
+  background:rgba(244,247,252,.9);
+  -webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3);
+  border-bottom:1px solid rgba(20,25,51,.05)}
+.ptitle{flex:1;min-width:0}
+.ptitle h1{font-size:19px;font-weight:800;letter-spacing:-.3px;line-height:1.1;color:#141933}
+.ptitle p{margin:2px 0 0;font-size:11.5px;font-weight:500;color:#647087;line-height:1.2;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.avgpill{flex:none;display:inline-flex;align-items:center;gap:4px;background:#fff;border:1px solid rgba(20,25,51,.05);
+  border-radius:999px;padding:6px 11px;font-size:13px;color:#1a8a6a;box-shadow:0 8px 24px rgba(20,25,51,.05)}
+.avgpill b{font-weight:750;letter-spacing:-.2px}
+.cpills{flex-basis:100%;display:flex;gap:8px;overflow-x:auto;margin:0 -20px;padding:0 20px 2px;
+  scrollbar-width:none;-ms-overflow-style:none}
+.cpills::-webkit-scrollbar{display:none}
+.cpill{flex:none;display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;cursor:pointer;
+  font-family:var(--font);font-size:13px;font-weight:700;color:#647087;background:#fff;border:1px solid rgba(20,25,51,.05);
+  white-space:nowrap}
+.cpill.on{background:#e8eeff;color:#2e4bc6;border-color:rgba(46,75,198,.2);box-shadow:0 1px 3px rgba(46,75,198,.1)}
+.rmlead{margin:4px 0 18px;font-size:13.5px;color:var(--muted);line-height:1.45}
+
+.rm{position:relative;padding-bottom:8px}
+/* The trail steps sideways past the page edge - clip it, so the page never
+   scrolls sideways. clip, not hidden: hidden would unstick the header. */
+#scPractice{overflow-x:clip}
+.rmtrail{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:0}
+.rmpath{fill:none;stroke:#d5dfee;stroke-width:4.5;stroke-dasharray:9 9;stroke-linecap:round}
+.rmpath.done{stroke:#1a8a6a;stroke-width:5;stroke-dasharray:none;opacity:.85}
+.rmnodes{position:relative;z-index:1;display:flex;flex-direction:column}
+
+.rmunit{background:#fff;border-radius:22px;padding:16px;border:1px solid rgba(20,25,51,.05);
+  box-shadow:0 8px 24px rgba(20,25,51,.05);margin:6px 0 34px;position:relative;z-index:2}
+.rmunit-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.rmeyebrow{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;
+  color:#2e4bc6;background:#e8eeff;padding:2px 10px;border-radius:999px;margin-bottom:6px}
+.rmunit h2{margin:0;font-size:16px;font-weight:800;color:#141933;line-height:1.25}
+.rmunit p{margin:2px 0 0;font-size:12px;color:#647087}
+.rmcount{text-align:right;flex:none}
+.rmcount b{display:block;font-size:13px;font-weight:800;color:#1a8a6a}
+.rmcount i{font-style:normal;font-size:10.5px;font-weight:500;color:#647087}
+.rmbar{margin-top:12px;height:8px;border-radius:999px;background:#f4f7fc;overflow:hidden}
+.rmbar i{display:block;height:100%;border-radius:999px;background:#1a8a6a;transition:width .5s}
+
+.rmrow{display:flex;flex-direction:column;align-items:center;margin-bottom:38px}
+.rmwrap{position:relative}
+.rmnode{position:relative;z-index:1;width:74px;height:74px;border-radius:50%;border:0;padding:0;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;font-family:var(--font);
+  transition:transform .12s cubic-bezier(.22,1,.36,1),box-shadow .12s ease}
+.rmnode:active{transform:translateY(4px)}
+.rmno{font-size:24px;font-weight:800;line-height:1;letter-spacing:-.5px}
+.rmn-done{background:#1a8a6a;color:#fff;box-shadow:0 5px 0 #126950,0 10px 20px rgba(26,138,106,.22)}
+.rmn-done:active{box-shadow:0 1px 0 #126950,0 4px 10px rgba(26,138,106,.2)}
+.rmn-next{background:#2e4bc6;color:#fff;box-shadow:0 5px 0 #1e3599,0 12px 24px rgba(46,75,198,.28)}
+.rmn-next:active{box-shadow:0 1px 0 #1e3599,0 4px 12px rgba(46,75,198,.22)}
+.rmn-todo{background:#e6ecf5;color:#647087;box-shadow:0 5px 0 #cfd8e8}
+.rmn-todo:active,.rmn-locked:active{box-shadow:0 1px 0 #cfd8e8}
+.rmn-locked{background:#e6ecf5;color:#94a3b8;box-shadow:0 5px 0 #cfd8e8}
+.rmn-locked .svi{width:24px;height:24px;stroke-width:2.2}
+.rmbadge{position:absolute;top:-4px;right:-4px;width:24px;height:24px;border-radius:50%;background:#fff;color:#1a8a6a;
+  border:2px solid #1a8a6a;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.rmbadge .svi{width:12px;height:12px;stroke-width:3.5}
+.rmbadge.big{width:28px;height:28px;background:#1a8a6a;color:#fff;border-color:#fff}
+.rmbadge.big .svi{width:13px;height:13px}
+.rmpulse{position:absolute;inset:0;border-radius:50%;border:3px solid rgba(46,75,198,.4);pointer-events:none;
+  animation:rmring 2.2s cubic-bezier(.24,0,.38,1) infinite}
+@keyframes rmring{0%{transform:scale(.95);opacity:.7}70%,100%{transform:scale(1.28);opacity:0}}
+.rmtip{position:absolute;top:-44px;left:50%;z-index:3;pointer-events:none;animation:rmfloat 1.9s ease-in-out infinite;
+  transform:translateX(-50%)}
+.rmtip span{display:block;background:#fff;color:#2e4bc6;font-size:11px;font-weight:800;letter-spacing:.8px;
+  padding:6px 12px;border-radius:12px;border:1px solid rgba(46,75,198,.15);white-space:nowrap;
+  box-shadow:0 6px 16px rgba(46,75,198,.16)}
+.rmtip i{display:block;width:10px;height:10px;background:#fff;border-right:1px solid rgba(46,75,198,.15);
+  border-bottom:1px solid rgba(46,75,198,.15);transform:rotate(45deg);margin:-6px auto 0}
+@keyframes rmfloat{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,-5px)}}
+.rmlabel{margin-top:10px;max-width:190px;background:rgba(255,255,255,.95);padding:4px 12px;border-radius:999px;
+  border:1px solid rgba(20,25,51,.05);box-shadow:0 8px 24px rgba(20,25,51,.05);
+  font-size:11.5px;font-weight:700;color:#141933;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.rmrow:has(.rmn-todo) .rmlabel,.rmrow:has(.rmn-locked) .rmlabel{color:#647087}
+
+.rmboss{position:relative;overflow:hidden;margin:6px 0 24px;padding:20px;border-radius:26px;text-align:center;
+  display:flex;flex-direction:column;align-items:center;z-index:2;
+  background:linear-gradient(180deg,rgba(255,243,230,.9),#fff);border:1px solid rgba(242,140,40,.25);
+  box-shadow:0 8px 24px rgba(20,25,51,.05)}
+.rmglow{position:absolute;top:-40px;left:50%;width:160px;height:160px;transform:translateX(-50%);border-radius:50%;
+  background:rgba(242,140,40,.15);filter:blur(24px);pointer-events:none}
+.rmbossbadge{position:relative;display:inline-flex;gap:6px;align-items:center;font-size:11px;font-weight:800;
+  letter-spacing:.6px;text-transform:uppercase;color:#c96b12;background:#fff;padding:4px 12px;border-radius:999px;
+  border:1px solid rgba(242,140,40,.2);box-shadow:0 1px 2px rgba(0,0,0,.05);margin-bottom:16px}
+.rmn-boss{width:88px;height:88px;color:#fff;margin:4px 0;
+  background:linear-gradient(145deg,#ff9d3b 0%,#f28c28 100%);box-shadow:0 6px 0 #c96b12,0 14px 28px rgba(242,140,40,.35)}
+.rmn-boss:active{box-shadow:0 2px 0 #c96b12,0 6px 14px rgba(242,140,40,.3)}
+.rmn-boss .svi{width:36px;height:36px;stroke-width:2.2}
+.rmboss h3{position:relative;margin:16px 0 0;font-size:18px;font-weight:800;color:#141933}
+.rmboss p{position:relative;margin:4px 0 0;max-width:270px;font-size:12.5px;line-height:1.55;color:#647087}
+.rmbossdone{position:relative;margin-top:12px;display:inline-block;background:rgba(26,138,106,.1);color:#1a8a6a;
+  font-size:12px;font-weight:700;padding:4px 12px;border-radius:999px}
+.rmbossmeta{position:relative;margin-top:10px;font-size:12px;font-weight:600;color:#c96b12}
+
+/* "Current" - back to the next chapter, above the tab bar */
+.rmjump{position:fixed;right:16px;bottom:calc(110px + env(safe-area-inset-bottom));z-index:39;
+  display:flex;align-items:center;gap:6px;padding:10px 14px;border-radius:999px;cursor:pointer;
+  background:#fff;color:#2e4bc6;border:1px solid rgba(46,75,198,.15);font-family:var(--font);font-size:12px;font-weight:700;
+  box-shadow:0 10px 30px rgba(20,25,51,.09);opacity:0;transform:translateY(20px);pointer-events:none;
+  transition:opacity .25s,transform .25s cubic-bezier(.22,1,.36,1)}
+.rmjump.on{opacity:1;transform:none;pointer-events:auto}
+.rmjump svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.5}
+.rmjump svg .dot{fill:currentColor}
+body:not(.tabs) .rmjump{display:none}
+
+/* The sheet */
+.rsheet{position:fixed;inset:0;z-index:92;display:flex;align-items:flex-end;justify-content:center;padding:12px;
+  padding-bottom:calc(12px + env(safe-area-inset-bottom));background:rgba(20,25,51,.35);
+  -webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+body.rsopen{overflow:hidden}
+.rspanel{position:relative;width:100%;max-width:460px;background:#fff;border-radius:26px;padding:20px;
+  border:1px solid rgba(20,25,51,.05);box-shadow:0 25px 50px rgba(20,25,51,.25);animation:rsup .28s cubic-bezier(.22,1,.36,1)}
+@keyframes rsup{0%{transform:translateY(40px)}100%{transform:none}}
+.rshandle{width:40px;height:4px;border-radius:4px;background:rgba(100,112,135,.2);margin:0 auto 16px}
+.rsclose{position:absolute;top:16px;right:16px;width:32px;height:32px;border-radius:50%;border:0;cursor:pointer;
+  background:#f4f7fc;color:#647087;display:flex;align-items:center;justify-content:center}
+.rsclose svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round}
+.rsbadge{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-size:11px;
+  font-weight:800;margin-bottom:10px;background:#e8eeff;color:#2e4bc6}
+.rsbadge.amber{background:#fff3e6;color:#c96b12}
+.rspanel h2{margin:0;padding-right:28px;font-size:20px;font-weight:800;color:#141933;line-height:1.3}
+.rsdesc{margin:6px 0 0;font-size:13.5px;line-height:1.55;color:#647087}
+.rsstats{margin-top:16px;padding:14px;border-radius:16px;background:#f4f7fc;border:1px solid rgba(20,25,51,.05);
+  display:flex;align-items:center;justify-content:space-between;gap:10px}
+.rsleft{display:flex;align-items:center;gap:10px;min-width:0}
+.rsicon{width:36px;height:36px;flex:none;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:16px}
+.rsicon .svi{width:18px;height:18px}
+.rsicon.blue{background:#e8eeff;color:#2e4bc6} .rsicon.green{background:rgba(26,138,106,.15);color:#1a8a6a}
+.rsicon.amber{background:#fff3e6;color:#f28c28} .rsicon.grey{background:#e6ecf5;color:#94a3b8}
+.rsstats p{margin:0}
+#rsPrimary{font-size:13px;font-weight:700;color:#141933} #rsPrimary.green{color:#1a8a6a}
+.rssec{font-size:11.5px;color:#647087}
+.rspill{flex:none;font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px}
+.rspill.blue{background:#e8eeff;color:#2e4bc6} .rspill.green{background:rgba(26,138,106,.15);color:#1a8a6a}
+.rspill.amber{background:#fff3e6;color:#c96b12} .rspill.grey{background:#e6ecf5;color:#647087}
+.rsacts{display:flex;flex-direction:column;gap:12px;margin-top:20px}
+.rsbtn{width:100%;padding:14px;border:0;border-radius:16px;cursor:pointer;font-family:var(--font);font-size:15px;
+  font-weight:700;color:#fff;transition:transform .1s,box-shadow .1s}
+.rsbtn:active{transform:translateY(3px)}
+.rsbtn.royal{background:#2e4bc6;box-shadow:0 4px 0 #1e3599} .rsbtn.royal:active{box-shadow:0 1px 0 #1e3599}
+.rsbtn.green{background:#1a8a6a;box-shadow:0 4px 0 #126950} .rsbtn.green:active{box-shadow:0 1px 0 #126950}
+.rsbtn.amber{background:#f28c28;box-shadow:0 4px 0 #c96b12} .rsbtn.amber:active{box-shadow:0 1px 0 #c96b12}
+.rsbtn.ghost{background:#fff;color:#2e4bc6;border:1.5px solid rgba(46,75,198,.25);box-shadow:0 3px 0 rgba(46,75,198,.15)}
+.rsbtn.off{background:#e6ecf5;color:#647087;cursor:not-allowed;font-size:14.5px}
+.rsbtn.off:active{transform:none}
+
 /* ---------- Dark - when the phone is set to it ----------
    An OLED phone screen uses far less battery dark, and a student practising
    at night is not dazzled. The colours are the same tokens redefined, then
@@ -1151,6 +1306,25 @@ body.stkopen{overflow:hidden}
     --shs:0 6px 18px rgba(0,0,0,.28); --shb:0 10px 22px rgba(20,40,120,.5);
   }
   :focus-visible{outline-color:#a3bbff}
+  /* Practice roadmap: the same colours on dark surfaces */
+  .pbar{background:rgba(15,21,36,.85);border-bottom-color:rgba(255,255,255,.06)}
+  .ptitle h1,.rmunit h2,.rmboss h3,.rspanel h2,#rsPrimary{color:#eef1f7}
+  .ptitle p,.rmunit p,.rmcount i,.rmboss p,.rsdesc,.rssec{color:#9aa3b5}
+  .avgpill,.cpill,.rmunit,.rmlabel,.rspanel,.rmjump{background:#1a2236;border-color:rgba(255,255,255,.07)}
+  .avgpill{color:#5ad19b} .cpill{color:#a7b0c2}
+  .cpill.on{background:#22305a;color:#a3bbff;border-color:rgba(163,187,255,.3)}
+  .rmeyebrow,.rsbadge{background:#22305a;color:#a3bbff}
+  .rmbar,.rsstats,.rsclose{background:#141b2c}
+  .rmpath{stroke:#334063}
+  .rmlabel{color:#eef1f7} .rmrow:has(.rmn-todo) .rmlabel,.rmrow:has(.rmn-locked) .rmlabel{color:#9aa3b5}
+  .rmn-todo,.rmn-locked{background:#2a3450;color:#9aa3b5;box-shadow:0 5px 0 #1d2539}
+  .rmn-todo:active,.rmn-locked:active{box-shadow:0 1px 0 #1d2539}
+  .rmtip span,.rmtip i{background:#1a2236}
+  .rmboss{background:linear-gradient(180deg,rgba(60,40,18,.85),#1a2236);border-color:rgba(242,140,40,.3)}
+  .rmbossbadge{background:#1a2236}
+  .rsbadge.amber,.rsicon.amber,.rspill.amber{background:#3b2a14;color:#f6b56a}
+  .rsicon.grey,.rspill.grey,.rsbtn.off{background:#2a3450;color:#9aa3b5}
+  .rsbtn.ghost{background:transparent;color:#a3bbff;border-color:rgba(163,187,255,.35)}
   /* The streak cards: same oranges, dark surfaces */
   .stkcard{background-color:rgba(26,34,54,.5);border-color:rgba(255,255,255,.08);
     background-image:radial-gradient(rgba(255,255,255,.06) 1px,transparent 1.2px)}
@@ -1269,6 +1443,9 @@ body.stkopen{overflow:hidden}
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.2V12l3.4 2.1"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.6 9 17.1 19.5 6.6"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24">
+    <rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+  </symbol>
   <symbol id="i-bell" viewBox="0 0 24 24">
     <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2H4.5z"/>
     <path d="M10 21a2.2 2.2 0 0 0 4 0"/>
@@ -1529,54 +1706,35 @@ body.stkopen{overflow:hidden}
 
 <!-- ============ Practice - all modes (second tab) ============ -->
 <div id="scPractice" hidden>
-  <div class="bar">
+  <!-- The roadmap (roadmap.js): pick a category, follow its chapters, finish
+       with its interview quiz -->
+  <div class="bar pbar">
     <div class="logo sm"><img src="./logo.png" alt=""></div>
-    <h1 data-i18n="app.name">Interview Prep</h1>
+    <div class="ptitle">
+      <h1 data-i18n="app.name">Interview Prep</h1>
+      <p data-i18n="road.trail">Chapter to interview trail</p>
+    </div>
+    <span class="avgpill" id="pAvg" hidden><span aria-hidden="true">★</span> <b id="pAvgV"></b></span>
     <button class="ib bell" data-bell data-i18n-aria="note.title" aria-label="Notifications">
       <svg class="svi" aria-hidden="true"><use href="#i-bell"/></svg>
       <span class="bellnum" hidden></span>
     </button>
+    <div class="cpills" id="catPills" role="tablist" data-i18n-aria="road.cats" aria-label="Categories"></div>
   </div>
   <div class="wrap">
-    <!-- The two practice modes - Chapter Quiz first -->
-    <div class="seg pmode" id="pmodeSeg" role="tablist">
-      <button data-m="chapter" role="tab" data-i18n="pmode.chapter">Chapter Quiz</button>
-      <button data-m="interview" role="tab" data-i18n="pmode.interview">Interview Quiz</button>
-    </div>
-    <div class="hero">
-      <p class="big" data-i18n="prac.heading">Choose a category</p>
-      <p class="lead" id="pracLead"></p>
-    </div>
-
     <!-- Chapters the instructor has given this student's batch (app.js
          paintAssignments, from access.js) -->
     <div id="assignBox" hidden></div>
 
-    <div class="tiles" id="tiles"></div>
+    <p class="rmlead" id="pracLead"></p>
+    <div class="rm" id="roadmap">
+      <svg class="rmtrail" id="roadTrail" aria-hidden="true"></svg>
+      <div class="rmnodes" id="roadNodes"></div>
+    </div>
 
     <div class="foot">
       <span data-i18n="home.foot2">Scoring is automatic.</span>
     </div>
-  </div>
-</div>
-
-<!-- ============ Chapter Quiz - a trade's chapters ============ -->
-<div id="scChapters" hidden>
-  <div class="bar solid">
-    <button class="ib" id="btnChapBack" data-i18n-aria="run.back" aria-label="Back">
-      <svg class="svi" aria-hidden="true"><use href="#i-back"/></svg>
-    </button>
-    <h1 data-i18n="pmode.chapter">Chapter Quiz</h1>
-  </div>
-  <div class="wrap">
-    <div class="chhead">
-      <div class="chip t2" id="chapIcon">📘</div>
-      <div>
-        <h2 id="chapName">—</h2>
-        <p id="chapLead"></p>
-      </div>
-    </div>
-    <div id="chapList"></div>
   </div>
 </div>
 
@@ -1776,6 +1934,34 @@ body.stkopen{overflow:hidden}
   <div class="ldspin" aria-hidden="true"><i></i></div>
   <p class="ldmsg" id="loaderMsg">Please wait · કૃપા કરીને રાહ જુઓ · कृपया प्रतीक्षा करें</p>
   <div class="lddots" aria-hidden="true"><i></i><i></i><i></i></div>
+</div>
+
+<!-- Practice roadmap: jump back to the next chapter -->
+<button class="rmjump" id="rmJump" tabindex="-1" aria-hidden="true">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3" class="dot"/></svg>
+  <span data-i18n="road.current">Current</span>
+</button>
+
+<!-- Practice roadmap: what a chapter or the interview quiz holds, and its
+     buttons (roadmap.js openSheet) -->
+<div class="rsheet" id="roadSheet" hidden>
+  <div class="rspanel" role="dialog" aria-modal="true" aria-labelledby="rsTitle">
+    <div class="rshandle" aria-hidden="true"></div>
+    <button class="rsclose" id="rsClose" data-i18n-aria="road.close" aria-label="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+    <div class="rsbadge" id="rsBadge"></div>
+    <h2 id="rsTitle"></h2>
+    <p class="rsdesc" id="rsDesc"></p>
+    <div class="rsstats">
+      <div class="rsleft">
+        <span class="rsicon" id="rsIcon"></span>
+        <div><p id="rsPrimary"></p><p class="rssec" id="rsSecondary"></p></div>
+      </div>
+      <span class="rspill" id="rsPill"></span>
+    </div>
+    <div class="rsacts" id="rsActs"></div>
+  </div>
 </div>
 
 <!-- The thumbs up after a right chapter-quiz answer (quiz.js cheer()) -->
@@ -2020,6 +2206,7 @@ body.stkopen{overflow:hidden}
 <script src="./dictation.js"></script>
 <script src="./avatar.js"></script>
 <script src="./quiz.js"></script>
+<script src="./roadmap.js"></script>
 <script src="./app.js"></script>
 </body>
 </html>
