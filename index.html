@@ -124,6 +124,23 @@ body{
   padding:7px 13px;border-radius:16px;flex:none
 }
 
+/* ---------- The bell (Home, Practice, Profile) and its screen ----------
+   The same spot on all three tabs: the right end of the top bar. */
+.bell{position:relative}
+.bell .svi{width:19px;height:19px;stroke-width:2.1}
+.bellnum{
+  position:absolute;top:-4px;right:-4px;min-width:19px;height:19px;padding:0 5px;
+  border-radius:10px;background:var(--low);color:#fff;border:2px solid var(--bg);
+  font-size:11px;font-weight:750;line-height:15px;text-align:center
+}
+.notes{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.note{background:var(--cardsolid);border-radius:18px;box-shadow:var(--shs);padding:14px 16px;border-left:4px solid transparent}
+.note.new{border-left-color:var(--accent)}
+.note b{display:block;font-size:16px;font-weight:700;line-height:1.3}
+.note p{margin:6px 0 0;font-size:14px;color:var(--muted);line-height:1.5}
+.note time{display:block;margin-top:8px;font-size:12px;color:var(--faint)}
+#scNotes .pill{border:0;cursor:pointer;font-family:var(--font)}
+
 /* ---------- Cards and sections ---------- */
 .card{
   background:var(--card);border:1px solid var(--cardline);border-radius:var(--r);
@@ -1252,6 +1269,10 @@ body.stkopen{overflow:hidden}
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.2V12l3.4 2.1"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M4.5 12.6 9 17.1 19.5 6.6"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24">
+    <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2H4.5z"/>
+    <path d="M10 21a2.2 2.2 0 0 0 4 0"/>
+  </symbol>
   <symbol id="i-cloud" viewBox="0 0 24 24">
     <path d="M7 18.5a4 4 0 0 1-.3-8 5.5 5.5 0 0 1 10.5 1.2A3.6 3.6 0 0 1 16.8 18.5z"/>
     <path d="M12 21v-6M9.6 17.4 12 15l2.4 2.4"/>
@@ -1478,6 +1499,10 @@ body.stkopen{overflow:hidden}
   <div class="bar">
     <div class="logo sm"><img src="./logo.png" alt=""></div>
     <h1 data-i18n="app.name">Interview Prep</h1>
+    <button class="ib bell" data-bell data-i18n-aria="note.title" aria-label="Notifications">
+      <svg class="svi" aria-hidden="true"><use href="#i-bell"/></svg>
+      <span class="bellnum" hidden></span>
+    </button>
   </div>
   <div class="wrap">
     <!-- Top to bottom: who it is, the streak, then the analysis. Each number
@@ -1507,6 +1532,10 @@ body.stkopen{overflow:hidden}
   <div class="bar">
     <div class="logo sm"><img src="./logo.png" alt=""></div>
     <h1 data-i18n="app.name">Interview Prep</h1>
+    <button class="ib bell" data-bell data-i18n-aria="note.title" aria-label="Notifications">
+      <svg class="svi" aria-hidden="true"><use href="#i-bell"/></svg>
+      <span class="bellnum" hidden></span>
+    </button>
   </div>
   <div class="wrap">
     <!-- The two practice modes - Chapter Quiz first -->
@@ -1756,6 +1785,10 @@ body.stkopen{overflow:hidden}
 <div id="scProfile" hidden>
   <div class="bar">
     <h1 data-i18n="prof.title">Profile</h1>
+    <button class="ib bell" data-bell data-i18n-aria="note.title" aria-label="Notifications">
+      <svg class="svi" aria-hidden="true"><use href="#i-bell"/></svg>
+      <span class="bellnum" hidden></span>
+    </button>
   </div>
   <div class="wrap">
 
@@ -1924,6 +1957,25 @@ body.stkopen{overflow:hidden}
 </div>
 
 <!-- ============ Help screen ============ -->
+<!-- ============ Notifications - opened from the bell ============ -->
+<div id="scNotes" hidden>
+  <div class="bar solid">
+    <button class="ib" id="btnNotesBack" data-i18n-aria="run.back" aria-label="Back">
+      <svg class="svi" aria-hidden="true"><use href="#i-back"/></svg>
+    </button>
+    <h1 data-i18n="note.title">Notifications</h1>
+    <button class="pill" id="btnNotesClear" data-i18n="note.clear" hidden>Clear all</button>
+  </div>
+  <div class="wrap">
+    <div class="notes" id="notesList"></div>
+    <div class="emptybox" id="notesEmpty" hidden>
+      <div class="li"><svg class="svi" aria-hidden="true"><use href="#i-bell"/></svg></div>
+      <b data-i18n="note.emptyT">No notifications</b>
+      <p data-i18n="note.empty">Messages from the app and MSA-VTC will appear here.</p>
+    </div>
+  </div>
+</div>
+
 <div id="scHelp" hidden>
   <div class="bar solid">
     <button class="ib" id="btnHelpBack" data-i18n-aria="run.back" aria-label="Back">
@@ -1961,6 +2013,7 @@ body.stkopen{overflow:hidden}
 <script src="./scoring.js"></script>
 <script src="./stats.js"></script>
 <script src="./streak.js"></script>
+<script src="./notes.js"></script>
 <script src="./access.js"></script>
 <script src="./judge.js"></script>
 <script src="./speech.js"></script>

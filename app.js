@@ -474,6 +474,8 @@ function relocalize() {
   if (!$("scChapters").hidden) Quiz.renderChapters();
   if (!$("scQuizReport").hidden) Quiz.renderReport();
   if (!$("scSummary").hidden) renderSummary();
+  if (!$("scNotes").hidden) renderNotes();
+  paintBell();
 }
 
 /* The category line above the question. A book question's topic is already
@@ -486,7 +488,8 @@ const SC_ID = {
   access: "scAccess", consent: "scConsent",
   splash: "scSplash", welcome: "scWelcome", stats: "scStats", practice: "scPractice",
   brief: "scBrief", run: "scRun", profile: "scProfile", help: "scHelp",
-  chapters: "scChapters", qreport: "scQuizReport", summary: "scSummary"
+  chapters: "scChapters", qreport: "scQuizReport", summary: "scSummary",
+  notes: "scNotes"
 };
 /* The three tabs with the bottom bar - the bar hides on every other screen */
 const TABS = ["stats", "practice", "profile"];
@@ -515,6 +518,7 @@ function show(which) {
     });
   }
   // Leaving the practice screen pauses the question clock
+  if (isTab) paintBell();
   if (which === "run") paintAiTog();
   if (which !== "run") qClockPause();
   window.scrollTo(0, 0);
@@ -557,7 +561,8 @@ const BACK_TO = {
   help:    () => show("profile"),    // same as $("btnHelpBack")
   chapters: () => goTab("practice"), // same as $("btnChapBack")
   qreport: () => Quiz.backToChapters(),  // same as $("btnRepBack")
-  summary: () => leaveSummary()          // same as $("btnSumBack")
+  summary: () => leaveSummary(),         // same as $("btnSumBack")
+  notes:   () => leaveNotes()            // same as $("btnNotesBack")
 };
 
 /* Push our entry if history does not already hold one. Never push a second -
@@ -1890,7 +1895,7 @@ function paintVoicePick() {
    The code screen, and the student this phone is signed in as in Profile. */
 
 const ACC_ERRORS = ["need_first", "need_last", "bad_mobile", "empty", "bad_code", "inactive", "expired", "code_changed", "removed",
-  "no_access", "offline", "server", "too_many_tries", "access_unavailable"];
+  "no_access", "need_code", "offline", "server", "too_many_tries", "access_unavailable"];
 
 function accError(why) {
   return t("acc.err." + (ACC_ERRORS.indexOf(why) >= 0 ? why : "server"));
@@ -2030,6 +2035,72 @@ $("btnAccSend").addEventListener("click", () => {
   Access.flush().then(paintAccess);
 });
 $("btnAccSwitch").addEventListener("click", switchStudent);
+
+/* ---------------- Notifications (notes.js) ----------------
+
+   The bell is at the right end of the top bar on the three tabs - Home,
+   Practice, Profile - and nowhere else (not in a mock interview). Its number
+   is how many notes have not been seen; opening the list marks them seen. */
+
+let notesFrom = "stats";        // the tab the bell was pressed on
+
+function paintBell() {
+  const n = Notes.unread();
+  Array.prototype.forEach.call(document.querySelectorAll("[data-bell]"), b => {
+    const num = b.querySelector(".bellnum");
+    num.hidden = !n;
+    num.textContent = n > 9 ? "9+" : String(n);
+    b.setAttribute("aria-label", n ? t("note.titleN", { n: n }) : t("note.title"));
+  });
+}
+
+function noteTime(at) {
+  try {
+    return new Date(at).toLocaleString(getLang() === "en" ? "en-IN" : getLang() + "-IN",
+      { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  } catch (e) { return new Date(at).toLocaleString(); }
+}
+
+function renderNotes() {
+  const list = Notes.list(), box = $("notesList");
+  box.textContent = "";
+  list.forEach(n => {
+    const el = document.createElement("article");
+    el.className = "note" + (n.read ? "" : " new");
+    const b = document.createElement("b");
+    b.textContent = t("note." + n.kind + ".t");
+    const p = document.createElement("p");
+    p.textContent = t("note." + n.kind + ".b");
+    const tm = document.createElement("time");
+    tm.dateTime = new Date(n.at).toISOString();
+    tm.textContent = noteTime(n.at);
+    el.appendChild(b); el.appendChild(p); el.appendChild(tm);
+    box.appendChild(el);
+  });
+  $("notesEmpty").hidden = list.length > 0;
+  $("btnNotesClear").hidden = !list.length;
+}
+
+function openNotes() {
+  if (TABS.indexOf(curScreen) >= 0) notesFrom = curScreen;
+  renderNotes();          // unread ones drawn marked as new...
+  show("notes");
+  Notes.markAllRead();    // ...and counted as seen from now on
+}
+
+function leaveNotes() { goTab(notesFrom); }
+
+Array.prototype.forEach.call(document.querySelectorAll("[data-bell]"), b =>
+  b.addEventListener("click", openNotes));
+$("btnNotesBack").addEventListener("click", leaveNotes);
+$("btnNotesClear").addEventListener("click", () => { Notes.clear(); renderNotes(); });
+Notes.onChange(paintBell);
+
+/* The Worker refused this phone - no access code, or it was changed or
+   turned off. Noted under the bell: contact MSA-VTC for a code. */
+Access.onDenied(why => {
+  if (Notes.add("access", why)) toast(t("note.access.t"));
+});
 
 /* The institute changed or turned off the code, or removed the student */
 Access.onLocked(why => {

@@ -98,13 +98,21 @@ const Access = (function () {
      code was changed or turned off, or the student was removed. Anything else
      (offline, the server busy) changes nothing - the phone keeps working. */
   function seen(res) {
-    if (enabled() && res && res.status === 401 && cur()) {
-      // A phone let in while codes were off is simply asked for one - no warning
-      const wasOpen = !!cur().open;
-      res.clone().json().catch(() => ({})).then(j => lock(wasOpen ? "" : (j && j.error) || "no_access"));
+    if (enabled() && res && res.status === 401) {
+      // A phone let in while codes were off is told it now needs one
+      const wasOpen = !!(cur() && cur().open);
+      res.clone().json().catch(() => ({})).then(j => {
+        const why = wasOpen ? "need_code" : (j && j.error) || "no_access";
+        // Every refusal is noted (the bell), whether or not the phone was signed in
+        if (deniedHandler) { try { deniedHandler(why); } catch (e) {} }
+        if (cur()) lock(why);
+      });
     }
     return res;
   }
+
+  let deniedHandler = null;
+  function onDenied(fn) { deniedHandler = fn; }
 
   function lock(why) {
     if (!cur()) return;
@@ -275,7 +283,7 @@ const Access = (function () {
   if (typeof window !== "undefined") window.addEventListener("online", () => { flush(); });
 
   return {
-    enabled, allowed, student, sid, device, headers, seen, onLocked, assignments,
+    enabled, allowed, student, sid, device, headers, seen, onLocked, onDenied, assignments,
     enter, probe, recheck, signOut, flush, unsent, lastDetails, cleanDetails,
     // exposed for tests
     interviewRow, quizRow, ACCESS_URL

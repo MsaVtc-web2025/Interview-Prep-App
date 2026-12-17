@@ -267,6 +267,36 @@ if (!process.argv.includes("--quick")) {
   check(r.errorRate <= 0.004, "overall " + r.errors + " errors in " + r.total + " checks (" + pct(r.errorRate) + ")", "limit 0.4%");
 }
 
+/* ---------------- Notifications (notes.js) ---------------- */
+
+section("Notifications");
+{
+  const store = {};
+  global.localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } };
+  delete require.cache[require.resolve("../notes.js")];
+  const { Notes } = require("../notes.js");
+  let calls = 0;
+  Notes.onChange(() => { calls++; });
+  check(Notes.list().length === 0 && Notes.unread() === 0, "notes: empty to start");
+  check(Notes.add("access", "no_access") === true && Notes.unread() === 1, "notes: a refusal adds one unread note");
+  check(Notes.add("access", "code_changed") === false && Notes.list().length === 1 && Notes.list()[0].why === "code_changed",
+    "notes: a second refusal moves the unread note up instead of copying it");
+  Notes.markAllRead();
+  check(Notes.unread() === 0, "notes: opening the list marks them seen");
+  check(Notes.add("access", "no_access") === true && Notes.list().length === 2, "notes: a refusal after that is a new note");
+  check(JSON.parse(store["ip.notes.v1"]).length === 2, "notes: kept on the phone");
+  check(calls >= 4, "notes: the bell is told of every change");
+  for (let i = 0; i < 60; i++) { Notes.add("k" + i, ""); }
+  check(Notes.list().length === 50, "notes: at most 50 kept");
+  Notes.clear();
+  check(Notes.list().length === 0 && Notes.unread() === 0, "notes: Clear all empties the list");
+  ["note.title", "note.titleN", "note.clear", "note.emptyT", "note.empty", "note.access.t", "note.access.b", "acc.err.need_code"].forEach(k => {
+    ["i18n.js", "i18n-gu.js", "i18n-hi.js"].forEach(f => {
+      check(read(f).indexOf('"' + k + '"') >= 0, f + " has " + k);
+    });
+  });
+}
+
 /* ---------------- 7. The Worker's pure parts ---------------- */
 
 (async () => {
