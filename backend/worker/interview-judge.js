@@ -665,6 +665,14 @@ export default {
          waits. */
       const AUDIO_BUDGET_MS = 34000;
       const AUDIO_ATTEMPT_MS = 16000;
+      /* Gemini first (Gujarati) with a Whisper still free behind it: a short
+         leash. Measured in the 2026-12-17 demo, Gemini wrote Gujarati down in
+         about 2 s, but when Google's free pool was overloaded it took 16 s,
+         timed out, then the bigger model said 503 - and the student waited
+         about 50 s. Now it gets GEMINI_FIRST_MS (one model, one try), then
+         Groq's Whisper writes it down instead. */
+      const GEMINI_FIRST_MS = 8000;          // writing the words down only
+      const GEMINI_FIRST_MARK_MS = 10000;    // writing down and marking in one call
       const started = Date.now();
       const left = () => AUDIO_BUDGET_MS - (Date.now() - started);
       const lg = body.lang;
@@ -728,9 +736,12 @@ export default {
         const run = (m, cap) => marksItself
           ? answerFromAudio(m, env.GEMINI_API_KEY, body, cap)
           : transcribe(m, env.GEMINI_API_KEY, body, cap);
+        // A short leash only when Gemini goes first and a Whisper can take over
+        const leash = lg === "gu" && stt.concat(cfStt).some(m => !rests(m))
+          ? (marksItself ? GEMINI_FIRST_MARK_MS : GEMINI_FIRST_MS) : AUDIO_ATTEMPT_MS;
         let r = null;
         for (const model of gem.filter(m => !rests(m))) {
-          const cap = Math.min(AUDIO_ATTEMPT_MS, left());
+          const cap = Math.min(leash, left());
           if (cap < 4000) break;                  // not enough time left to be useful
           r = await run(model, cap);
           // No transcript is logged - only size, type, model, elapsed time, and which quota
@@ -738,6 +749,9 @@ export default {
           if (r.quota) { rest(model, r.quota, env, ctx); continue; }   // used up: the next model, once
           if (!r.ok && r.error === "upstream_400" && body.mimeType !== "audio/wav") { needsWav = true; break; }
           if (r.ok || !r.retry) break;
+          // Slow or busy (timeout, 503) on the short leash: straight to the
+          // Whisper rather than the bigger Gemini, which is busy at the same times
+          if (leash !== AUDIO_ATTEMPT_MS) break;
         }
         if (r && r.ok && r.data) r.data.text = await fixLetters(r.data.text);
         if (r && r.ok && !marksItself) return markWords(r.data.text);
