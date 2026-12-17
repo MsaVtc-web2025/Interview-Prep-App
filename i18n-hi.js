@@ -98,7 +98,7 @@ STRINGS.hi = {
   "unit.h": "{v} घंटे",
   "unit.min": "{v} मिनट",
   "stats.title": "आपकी प्रगति",
-  "stats.lead": "प्रैक्टिस कैसी चल रही है",
+  "stats.lead": "आपकी प्रैक्टिस कैसी चल रही है?",
   "stats.nAns": "{n} जवाब",
   "stats.notStarted": "अभी शुरू नहीं किया",
   "stats.thisWeek": "इस हफ़्ते",

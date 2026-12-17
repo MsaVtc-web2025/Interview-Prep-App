@@ -119,7 +119,7 @@ en: {
   "unit.h": "{v} h",
   "unit.min": "{v} min",
   "stats.title": "Your progress",
-  "stats.lead": "How your practice is going",
+  "stats.lead": "How is your practice going?",
   "stats.nAns": "{n} answers",
   "stats.notStarted": "Not started yet",
   "stats.thisWeek": "This week",

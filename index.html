@@ -100,6 +100,13 @@ body{
   position:sticky;top:0;z-index:30;background:#eef3fd
 }
 .bar.solid{background:#eff4fe}
+/* Home: the top bar is frosted glass right up into the notch (its padding
+   covers the safe area), so the streak card shows through as it scrolls under */
+#scStats .bar{
+  background:rgba(238,243,253,.55);
+  -webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);
+  border-bottom:1px solid rgba(255,255,255,.5)
+}
 .bar h1{margin:0;font-size:17px;font-weight:700;flex:1;min-width:0;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
 .bar h1.mid{text-align:center}
@@ -248,6 +255,7 @@ h2.sec{font-size:17px;margin:24px 0 10px;color:var(--ink);font-weight:700}
 /* Home: the student's name on top, the streak card right under it */
 .hero.homehead{padding:0 0 12px}
 .hero.homehead .big{font-size:30px;margin-bottom:0;overflow-wrap:anywhere}
+.hero.homehead .lead{font-size:16px;margin-top:4px}
 /* "Your progress" under the streak card, with its one-line lead */
 #scStats h2.sec{margin:6px 0 2px;font-size:20px}
 .seclead{font-size:14.5px;color:var(--muted);margin:0 0 14px;line-height:1.4}
@@ -1018,16 +1026,18 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
    coral, the daily card in amber. The numbers' dark is the designs' own. */
 .stkcard{
   position:relative;text-align:center;padding:22px 16px 0;margin:6px 0 22px;overflow:hidden;
-  border-radius:var(--rl);border:1px solid var(--cardline);box-shadow:var(--shc);
-  background-color:#fff;
-  background-image:radial-gradient(rgba(20,30,60,.075) 1px,transparent 1.2px);
+  border-radius:var(--rl);border:1px solid rgba(255,255,255,.75);box-shadow:var(--shc);
+  /* Translucent - frosted glass over the page, the dots on top */
+  background-color:rgba(255,255,255,.42);
+  -webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3);
+  background-image:radial-gradient(rgba(20,30,60,.07) 1px,transparent 1.2px);
   background-size:14px 14px
 }
 .stkhalo{
   width:168px;height:168px;margin:0 auto -34px;border-radius:50%;
   display:flex;align-items:center;justify-content:center;
-  background:radial-gradient(circle at 50% 45%,#fff 0,#fff 58%,#fbfbfc 100%);
-  border:1px solid #ececef;box-shadow:0 10px 28px rgba(30,40,60,.06)
+  background:radial-gradient(circle at 50% 45%,rgba(255,255,255,.75) 0,rgba(255,255,255,.6) 58%,rgba(255,255,255,.4) 100%);
+  border:1px solid rgba(255,255,255,.85);box-shadow:0 10px 28px rgba(30,40,60,.06)
 }
 .stkhalo .stkfl{width:74px;height:74px;margin-top:-10px;filter:drop-shadow(0 8px 12px rgba(240,128,90,.35));
   animation:stkpop .6s cubic-bezier(.2,1.4,.4,1)}
@@ -1047,13 +1057,13 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
 .stkd.today em{color:#121417;font-weight:800}
 .stkd.today span{font-weight:800}
 .stkd.missed span{color:#b9bec5}
-.stkstats{margin:24px -16px 0;background:#f2f5f9;border-top:1px solid #e9edf2;padding:12px 10px 12px;
+.stkstats{margin:24px -16px 0;background:rgba(236,242,250,.45);border-top:1px solid rgba(255,255,255,.7);padding:12px 10px 12px;
   border-radius:var(--rl) var(--rl) 0 0}
 .stkstats p{margin:0 0 10px;font-size:14px;font-weight:600;color:#5c6168}
-.stkgrid{display:grid;grid-template-columns:repeat(4,1fr);background:#fff;border-radius:16px;
-  border:1px solid #e9edf2;padding:12px 4px}
+.stkgrid{display:grid;grid-template-columns:repeat(4,1fr);background:rgba(255,255,255,.6);border-radius:16px;
+  border:1px solid rgba(255,255,255,.85);padding:12px 4px}
 .stkgrid div{min-width:0;display:flex;flex-direction:column;gap:4px}
-.stkgrid div+div{border-left:1px solid #eef1f5}
+.stkgrid div+div{border-left:1px solid rgba(20,40,90,.07)}
 .stkgrid i{font-style:normal;font-size:12.5px;color:#6b7078;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stkgrid b{font-size:20px;font-weight:800;color:#17191d}
 /* Only movement, never opacity: a paused page must still show the card whole */
@@ -1125,14 +1135,15 @@ body.stkopen{overflow:hidden}
   }
   :focus-visible{outline-color:#a3bbff}
   /* The streak cards: same oranges, dark surfaces */
-  .stkcard{background-color:#1a2236;background-image:radial-gradient(rgba(255,255,255,.06) 1px,transparent 1.2px)}
-  .stkhalo{background:radial-gradient(circle at 50% 45%,#222b42 0,#1f2840 70%);border-color:rgba(255,255,255,.07);
+  .stkcard{background-color:rgba(26,34,54,.5);border-color:rgba(255,255,255,.08);
+    background-image:radial-gradient(rgba(255,255,255,.06) 1px,transparent 1.2px)}
+  .stkhalo{background:radial-gradient(circle at 50% 45%,rgba(40,50,76,.7) 0,rgba(31,40,64,.5) 70%);border-color:rgba(255,255,255,.08);
     box-shadow:0 10px 28px rgba(0,0,0,.3)}
   .stknum{color:#f3f5fa;text-shadow:0 6px 14px rgba(0,0,0,.4)}
   .stkt,.stkd.today em,.stkd span,.stkgrid b{color:#eef1f7}
   .stks{color:#b3bccd} .stkd em{color:#9aa3b5} .stkd.missed span{color:#5c667c}
-  .stkstats{background:#141b2c;border-color:rgba(255,255,255,.06)} .stkstats p{color:#a7b0c2}
-  .stkgrid{background:#1f2840;border-color:rgba(255,255,255,.06)} .stkgrid div+div{border-color:rgba(255,255,255,.07)}
+  .stkstats{background:rgba(20,27,44,.45);border-color:rgba(255,255,255,.06)} .stkstats p{color:#a7b0c2}
+  .stkgrid{background:rgba(31,40,64,.55);border-color:rgba(255,255,255,.07)} .stkgrid div+div{border-color:rgba(255,255,255,.07)}
   .stkgrid i{color:#9aa3b5}
   .stkdbox{background:radial-gradient(120% 50% at 50% 0%,#3a2a14 0%,#1d1d22 40%,#151a26 75%)}
   .stkdnum,.stkdaily h2,.stkdlong b{color:#f3f5fa}
@@ -1141,6 +1152,7 @@ body.stkopen{overflow:hidden}
   .stkc.today{background:#1a2236}
   body{background:linear-gradient(180deg,#0f1524 0%,#131b2e 55%,#0f1524 100%) no-repeat;background-attachment:fixed}
   .bar{background:#0f1524} .bar.solid{background:#111a2b}
+  #scStats .bar{background:rgba(15,21,36,.55);border-bottom-color:rgba(255,255,255,.06)}
   #scRun .bar.solid{background:rgba(17,26,43,.5)}
   #scRun .stage::before{
     background:
@@ -1473,13 +1485,13 @@ body.stkopen{overflow:hidden}
          the analysis below is about scores and skills. -->
     <div class="hero homehead">
       <p class="big" id="statsHeading">Hello</p>
+      <p class="lead" data-i18n="stats.lead">How is your practice going?</p>
     </div>
 
     <!-- The week streak - built by streak.js -->
     <div id="streakCard"></div>
 
     <h2 class="sec" data-i18n="stats.title">Your progress</h2>
-    <p class="seclead" data-i18n="stats.lead">How your practice is going</p>
 
     <!-- The whole dashboard is built by stats.js -->
     <div id="statsBody"></div>

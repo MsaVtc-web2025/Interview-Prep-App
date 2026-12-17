@@ -98,7 +98,7 @@ STRINGS.gu = {
   "unit.h": "{v} કલાક",
   "unit.min": "{v} મિનિટ",
   "stats.title": "તમારી પ્રગતિ",
-  "stats.lead": "પ્રેક્ટિસ કેવી ચાલે છે",
+  "stats.lead": "તમારી પ્રેક્ટિસ કેવી ચાલે છે?",
   "stats.nAns": "{n} જવાબ",
   "stats.notStarted": "હજી શરૂ કર્યું નથી",
   "stats.thisWeek": "આ અઠવાડિયે",
