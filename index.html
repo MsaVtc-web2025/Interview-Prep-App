@@ -249,6 +249,8 @@ h2.sec{font-size:17px;margin:24px 0 10px;color:var(--ink);font-weight:700}
 }
 .wel .fld + .fld{margin-top:18px}
 .wel .accnames{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* Student or visitor - two large buttons, as the language ones */
+.langbig.cat button{font-size:16px}
 .wel input:focus,.wel select:focus{outline:2px solid rgba(47,95,224,.35);outline-offset:1px;border-color:var(--accent)}
 .wel .why{font-size:12.5px;color:var(--muted);margin:11px 2px 0;line-height:1.5}
 /* The consent screen: the three points, as running text beside an icon */
@@ -1539,11 +1541,27 @@ body.rsopen{overflow:hidden}
       </div>
       <div class="logo"><img src="./logo.png" alt=""></div>
 
-      <!-- Step 1: who the student is -->
+      <!-- Step 1: who the student is. A student who joined before enrollment
+           was asked sees only the enrollment and trade boxes (accMode "details"). -->
       <div id="accStepMe">
-      <h1 data-i18n="acc.meTitle">Your details</h1>
-      <p class="lead" data-i18n="acc.meLead"></p>
+      <div id="accMeHead">
+        <h1 data-i18n="acc.meTitle">Your details</h1>
+        <p class="lead" data-i18n="acc.meLead"></p>
+      </div>
+      <div id="accDetHead" hidden>
+        <h1 data-i18n="acc.detTitle">One more step</h1>
+        <p class="lead" data-i18n="acc.detLead"></p>
+      </div>
 
+      <div class="fld" id="accCatBox">
+        <span class="lab" data-i18n="acc.cat">I am a</span>
+        <div class="langbig cat" id="accCat" role="group" data-i18n-aria="acc.cat" aria-label="I am a">
+          <button type="button" data-c="student" data-i18n="acc.catStudent">Student</button>
+          <button type="button" data-c="visitor" data-i18n="acc.catVisitor">Visitor</button>
+        </div>
+      </div>
+
+      <div id="accWhoBox">
       <div class="fld accnames">
         <div>
           <label class="lab" for="accFirst" data-i18n="acc.first">First name</label>
@@ -1560,15 +1578,35 @@ body.rsopen{overflow:hidden}
                enterkeyhint="next" data-i18n-ph="acc.mobilePh" placeholder="10-digit number">
         <p class="why" data-i18n="acc.privacy"></p>
       </div>
+      </div>
+
+      <!-- Students only: when they enrolled, and their one trade -->
+      <div id="accStudentBox">
+        <div class="fld">
+          <span class="lab" data-i18n="acc.enroll">Enrollment month &amp; year</span>
+          <div class="accnames">
+            <select id="accMonth" data-i18n-aria="acc.month" aria-label="Month"></select>
+            <select id="accYear" data-i18n-aria="acc.year" aria-label="Year"></select>
+          </div>
+        </div>
+        <div class="fld">
+          <label class="lab" for="accTrade" data-i18n="acc.trade">Your trade / course</label>
+          <select id="accTrade"></select>
+          <p class="why" data-i18n="acc.tradeWhy"></p>
+        </div>
+      </div>
+
       <div class="stack" style="margin-top:18px">
         <button class="act" id="btnAccNext" data-i18n="acc.next">Next</button>
+        <button class="act" id="btnAccSave" data-i18n="btn.continue" hidden>Continue</button>
       </div>
       </div>
 
       <!-- Step 2, at the end: the access code -->
       <div id="accStepCode" hidden>
       <h1 data-i18n="acc.title">Enter your access code</h1>
-      <p class="lead" data-i18n="acc.lead"></p>
+      <p class="lead" id="accCodeLead" data-i18n="acc.lead"></p>
+      <p class="lead" id="accCodeLeadV" data-i18n="acc.leadV" hidden></p>
       <div class="fld">
         <label class="lab" for="accCode" data-i18n="acc.label">Access code</label>
         <input id="accCode" type="text" autocomplete="off" autocapitalize="characters"

@@ -7,6 +7,9 @@
    - each student's chapter quiz attempts and scores, chapter by chapter, and
      their interview practice; the phones their code was used on
    - download any of it as CSV for Excel or Google Sheets
+   - students and visitors, each with their own sign-up code; a student's
+     enrollment month and trade; chapter-wise marks as a CSV of the chosen
+     students, chapters and columns
 
    Everything goes straight to Supabase with the public anon key and the
    signed-in admin's session. That key alone can read nothing: row-level
@@ -74,6 +77,19 @@ const Admin = (function () {
     return "on";
   }
   const STATUS_TEXT = { on: "Active", off: "Turned off", exp: "Expired" };
+  const CAT_TEXT = { student: "Student", visitor: "Visitor" };
+  const catOf = s => s.category === "visitor" ? "visitor" : "student";
+
+  /* enroll_month is the 1st of the month: "2026-07-01" -> "Jul 2026" */
+  function enrollText(d, none) {
+    if (!d) return none == null ? "—" : none;
+    const p = String(d).slice(0, 7).split("-");
+    return new Date(Date.UTC(+p[0], +p[1] - 1, 15)).toLocaleString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" });
+  }
+
+  /* The code a student signs in with: the sign-up code they joined with, or
+     the personal one the institute made for them here */
+  const signinCode = s => s.signup_code || s.code;
 
   /* The name the student typed on their phone, if they have signed in */
   const selfName = s => [s.first_name, s.last_name].filter(Boolean).join(" ");
@@ -344,6 +360,8 @@ const Admin = (function () {
     signups = sc.data || [];
     renderSignups();
     fillBatches();
+    fillEnrolls();
+    fillCodes();
     render();
     loadAssignments();
     loadStatus();
@@ -618,6 +636,177 @@ const Admin = (function () {
     } catch (e) { fail(e); }
   }
 
+  /* ---------------- Chapter marks ----------------
+     Each student's mark in each chapter quiz (chapter_progress), for the
+     students the list shows now - the filters above choose them - as a CSV
+     with the chapters, the layout and the columns ticked here. */
+
+  // [key, heading, value, ticked at first]
+  const STU_COLS = [
+    ["name", "Name", s => s.name, true],
+    ["mobile", "Mobile", s => s.mobile || s.phone, true],
+    ["cat", "Student / Visitor", s => CAT_TEXT[catOf(s)], false],
+    ["enroll", "Enrolled", s => enrollText(s.enroll_month, ""), true],
+    ["trade", "Trade", s => TRADE_NAME[s.trade] || s.trade, true],
+    ["batch", "Batch", s => s.batch, false],
+    ["code", "Access code", s => showCode(signinCode(s)), false],
+    ["status", "Status", s => STATUS_TEXT[status(s)], false]
+  ];
+  const MARK_COLS = [
+    ["best", "Best %", r => r.best_pct, true],
+    ["last", "Last %", r => r.last_pct, false],
+    ["avg", "Average %", r => r.avg_pct, false],
+    ["attempts", "Attempts", r => r.attempts, false],
+    ["at", "Last done", r => r.last_at ? when(r.last_at) : "", false]
+  ];
+  let marks = { list: [], rows: [], chapters: [] };
+
+  const chNum = no => parseFloat(no) || 0;
+
+  async function openMarks() {
+    const list = filtered();
+    if (!list.length) return toast("No students in the list - change the filters first.");
+    marks = { list: list, rows: [], chapters: [] };
+
+    if (!$("mStuCols").children.length) {
+      const box = (cols, pre) => cols.map(c => '<label><input type="checkbox" data-col="' + pre + c[0] + '"' +
+        (c[3] ? " checked" : "") + "> " + esc(c[1]) + "</label>").join("");
+      $("mStuCols").innerHTML = box(STU_COLS, "s:");
+      $("mMarkCols").innerHTML = box(MARK_COLS, "m:");
+    }
+    const books = TRADES.filter(t => typeof CONTENT_INDEX !== "undefined" && CONTENT_INDEX[t[0]]);
+    $("mTrade").innerHTML = '<option value="">All trades (chapters someone has done)</option>' +
+      books.map(t => '<option value="' + t[0] + '">' + esc(t[1]) + "</option>").join("");
+    // The trade chosen in the filter, or the one most of these students are in
+    const count = {};
+    list.forEach(s => { count[s.trade] = (count[s.trade] || 0) + 1; });
+    const top = [$("fTrade").value].concat(Object.keys(count).sort((a, b) => count[b] - count[a]))
+      .find(k => books.some(t => t[0] === k));
+    $("mTrade").value = top || "";
+
+    const f = [["Who", "fCat"], ["Enrolled", "fEnroll"], ["Trade", "fTrade"], ["Access code", "fCode"], ["Batch", "fBatch"], ["Status", "fStatus"]]
+      .filter(x => $(x[1]).value).map(x => x[0] + ": " + $(x[1]).selectedOptions[0].textContent);
+    $("marksLead").textContent = "For the " + list.length + " " + (list.length === 1 ? "person" : "people") + " in the list" +
+      (f.length ? " (" + f.join(", ") + ")" : "") + ". To choose other students, close this and change the filters on the page.";
+    $("marksMsg").hidden = true;
+    $("marksHead").innerHTML = "";
+    $("marksRows").innerHTML = '<tr><td class="muted">Loading…</td></tr>';
+    $("mChapters").innerHTML = '<p class="muted">Loading…</p>';
+    $("marksDlg").hidden = false;
+
+    try {
+      const ids = list.map(s => s.id), out = [];
+      for (let i = 0; i < ids.length; i += 150) {          // a long id list does not fit one request
+        const part = ids.slice(i, i + 150);
+        out.push.apply(out, await all(() => sb.from("chapter_progress").select("*").in("student_id", part)));
+      }
+      marks.rows = out;
+    } catch (e) {
+      $("marksMsg").textContent = "Could not load the marks: " + e.message;
+      $("marksMsg").hidden = false;
+      return;
+    }
+    fillMarkChapters();
+  }
+
+  /* The chapters to choose from: a trade's whole book (so a chapter nobody
+     has done still gets its column), or every chapter someone has done */
+  async function fillMarkChapters() {
+    const trade = $("mTrade").value;
+    const done = {};
+    marks.rows.forEach(r => {
+      const k = r.course + "|" + r.chapter_id;
+      if (!done[k]) done[k] = { key: k, course: r.course, id: r.chapter_id, no: r.chapter_no, title: r.chapter_title };
+    });
+    let chapters;
+    if (trade) {
+      $("mChapters").innerHTML = '<p class="muted">Loading the book…</p>';
+      let book = [];
+      try { book = await tradeChapters(trade); } catch (e) { book = []; }
+      if ($("mTrade").value !== trade) return;
+      chapters = book.map(c => ({ key: trade + "|" + c.id, course: trade, id: c.id, no: c.no, title: c.title }));
+      // A chapter id the book no longer has (an older version of it) still shows
+      Object.keys(done).forEach(k => { if (done[k].course === trade && !chapters.some(c => c.key === k)) chapters.push(done[k]); });
+    } else {
+      chapters = Object.keys(done).map(k => done[k])
+        .sort((a, b) => a.course.localeCompare(b.course) || chNum(a.no) - chNum(b.no));
+    }
+    marks.chapters = chapters;
+    $("mChapters").innerHTML = chapters.length ? chapters.map((c, i) =>
+      '<label><input type="checkbox" data-ch="' + i + '" checked> ' + esc(chapterName(c, !trade)) + "</label>").join("")
+      : '<p class="muted">No chapter done yet by these students.</p>';
+    previewMarks();
+  }
+
+  function chapterName(c, withTrade) {
+    return (withTrade ? (TRADE_NAME[c.course] || c.course) + " · " : "") + "Ch. " + c.no + " " + c.title;
+  }
+
+  function tickChapters(on) {
+    Array.prototype.forEach.call($("mChapters").querySelectorAll("input[data-ch]"), b => { b.checked = on; });
+    previewMarks();
+  }
+
+  /* The table the CSV holds, as the dialog is ticked now: {head, rows} */
+  function marksTable() {
+    const ticked = pre => Array.prototype.filter.call($("marksDlg").querySelectorAll("input[data-col^='" + pre + "']"), b => b.checked)
+      .map(b => b.dataset.col.slice(2));
+    const sc = STU_COLS.filter(c => ticked("s:").indexOf(c[0]) >= 0);
+    const mc = MARK_COLS.filter(c => ticked("m:").indexOf(c[0]) >= 0);
+    const chs = Array.prototype.filter.call($("mChapters").querySelectorAll("input[data-ch]"), b => b.checked)
+      .map(b => marks.chapters[+b.dataset.ch]);
+    const wide = $("marksDlg").querySelector("input[name=mLayout]:checked").value === "wide";
+    const withEmpty = $("mEmpty").checked;
+    const allTrades = !$("mTrade").value;
+    const by = {};
+    marks.rows.forEach(r => { (by[r.student_id] = by[r.student_id] || {})[r.course + "|" + r.chapter_id] = r; });
+
+    const head = sc.map(c => c[1]);
+    const rows = [];
+    if (wide) {
+      chs.forEach(ch => mc.forEach(m => head.push(chapterName(ch, allTrades) + (mc.length > 1 ? " - " : " (") + m[1] + (mc.length > 1 ? "" : ")"))));
+      marks.list.forEach(s => {
+        const mine = by[s.id] || {};
+        if (!withEmpty && !chs.some(ch => mine[ch.key])) return;
+        const row = sc.map(c => c[2](s));
+        chs.forEach(ch => mc.forEach(m => { const r = mine[ch.key]; row.push(r ? m[2](r) : ""); }));
+        rows.push(row);
+      });
+    } else {
+      // The chapter's trade only when several trades are in the file
+      if (allTrades) head.push("Chapter's trade");
+      head.push("Chapter", "Title");
+      mc.forEach(m => head.push(m[1]));
+      marks.list.forEach(s => {
+        const mine = by[s.id] || {};
+        const have = chs.filter(ch => mine[ch.key]);
+        const chCols = ch => (allTrades ? [TRADE_NAME[ch.course] || ch.course] : []).concat([ch.no, ch.title]);
+        have.forEach(ch => rows.push(sc.map(c => c[2](s)).concat(chCols(ch), mc.map(m => m[2](mine[ch.key])))));
+        if (!have.length && withEmpty) rows.push(sc.map(c => c[2](s)).concat(chCols({}).map(() => ""), mc.map(() => "")));
+      });
+    }
+    return { head: head, rows: rows, chapters: chs.length };
+  }
+
+  function previewMarks() {
+    if ($("marksDlg").hidden) return;
+    const t = marksTable();
+    $("marksHead").innerHTML = "<tr>" + t.head.map(h => "<th>" + esc(h) + "</th>").join("") + "</tr>";
+    $("marksRows").innerHTML = t.rows.slice(0, 15).map(r => "<tr>" + r.map(v => "<td>" + esc(v) + "</td>").join("") + "</tr>").join("") ||
+      '<tr><td class="muted" colspan="' + Math.max(1, t.head.length) + '">No rows - tick some chapters, or include students with no chapter done.</td></tr>';
+    $("marksCount").textContent = "· " + t.rows.length + " rows × " + t.head.length + " columns" + (t.rows.length > 15 ? " (first 15 shown)" : "");
+    $("marksCsv").disabled = !t.rows.length || !t.head.length;
+  }
+
+  function marksCsv() {
+    const t = marksTable();
+    if (!t.rows.length) return;
+    const trade = $("mTrade").value;
+    download("msa-vtc-chapter-marks-" + (trade || "all-trades") + "-" + istToday() + ".csv",
+      csv([["MSA-VTC · Muniseva Ashram Vocational Training Centre - Chapter marks" + (trade ? ", " + (TRADE_NAME[trade] || trade) : "") + ", " + istToday()],
+        t.head].concat(t.rows)));
+  }
+
   /* ---------------- A backup to keep ----------------
      The Worker copies every table into the database's own storage each
      Monday, which undoes a mistake but not the loss of the project. This is
@@ -646,15 +835,38 @@ const Admin = (function () {
     if (batches.indexOf(keep) >= 0) $("fBatch").value = keep;
   }
 
+  /* The enrollment months students gave, newest first */
+  function fillEnrolls() {
+    const keep = $("fEnroll").value;
+    const months = Array.from(new Set(students.map(s => s.enroll_month ? String(s.enroll_month).slice(0, 7) : "").filter(Boolean))).sort().reverse();
+    $("fEnroll").innerHTML = '<option value="">All</option>' +
+      months.map(m => '<option value="' + m + '">' + esc(enrollText(m)) + "</option>").join("") +
+      '<option value="none">Students, not given yet</option>';
+    if (keep === "none" || months.indexOf(keep) >= 0) $("fEnroll").value = keep;
+  }
+
+  /* The sign-up codes, and the personal codes made here */
+  function fillCodes() {
+    const keep = $("fCode").value;
+    $("fCode").innerHTML = '<option value="">All</option>' +
+      signups.map(c => '<option value="' + esc(c.code) + '">' + esc(showCode(c.code) + " · " + c.label) + "</option>").join("") +
+      '<option value="own">Personal code (added here)</option>';
+    if (keep === "own" || signups.some(c => c.code === keep)) $("fCode").value = keep;
+  }
+
   function filtered() {
     const q = $("q").value.trim().toLowerCase();
     const qc = q.toUpperCase().replace(/[^A-Z0-9]/g, "");
     const tr = $("fTrade").value, ba = $("fBatch").value, stt = $("fStatus").value;
+    const ca = $("fCat").value, en = $("fEnroll").value, co = $("fCode").value;
+    const ym = s => s.enroll_month ? String(s.enroll_month).slice(0, 7) : "";
     return students.filter(s =>
       (!tr || s.trade === tr) && (!ba || s.batch === ba) && (!stt || status(s) === stt) &&
+      (!ca || catOf(s) === ca) && (!en || (en === "none" ? catOf(s) === "student" && !ym(s) : ym(s) === en)) &&
+      (!co || (co === "own" ? !s.signup_code : s.signup_code === co)) &&
       (!q || s.name.toLowerCase().indexOf(q) >= 0 || selfName(s).toLowerCase().indexOf(q) >= 0 ||
         (s.phone || "").indexOf(q) >= 0 || (s.mobile || "").indexOf(q) >= 0 ||
-        (qc.length >= 3 && s.code.indexOf(qc) >= 0)));
+        (qc.length >= 3 && (s.code.indexOf(qc) >= 0 || (s.signup_code || "").indexOf(qc) >= 0))));
   }
 
   function render() {
@@ -664,10 +876,13 @@ const Admin = (function () {
       return '<tr class="click" data-id="' + s.id + '" tabindex="0">' +
         "<td><b>" + esc(s.name) + "</b>" +
           (nameDiffers(s) ? '<span class="says">Signed up as ' + esc(selfName(s)) + "</span>" : "") + "</td>" +
+        '<td><span class="pill ' + (catOf(s) === "visitor" ? "vis" : "stu") + '">' + CAT_TEXT[catOf(s)] + "</span></td>" +
+        "<td>" + (catOf(s) === "visitor" ? '<span class="muted">—</span>' : s.enroll_month ? esc(enrollText(s.enroll_month)) : '<span class="pct lo">Not given</span>') + "</td>" +
         "<td>" + esc(TRADE_NAME[s.trade] || s.trade || "—") + "</td>" +
         "<td>" + esc(s.batch || "—") + "</td>" +
         "<td>" + (s.mobile ? esc(s.mobile) : s.phone ? '<span class="muted">' + esc(s.phone) + "</span>" : "—") + "</td>" +
-        '<td class="code">' + esc(showCode(s.code)) + "</td>" +
+        '<td class="code">' + esc(showCode(signinCode(s))) +
+          (s.signup_code ? "<small>own " + esc(showCode(s.code)) + "</small>" : "<small>personal</small>") + "</td>" +
         '<td><span class="pill ' + st + '">' + STATUS_TEXT[st] + "</span></td>" +
         '<td class="num">' + s.devices + "</td>" +
         '<td class="num">' + s.quiz_attempts + "</td>" +
@@ -684,7 +899,8 @@ const Admin = (function () {
     const week = Date.now() - 7 * 86400000;
     const sum = k => students.reduce((n, s) => n + Number(s[k] || 0), 0);
     const tiles = [
-      [students.filter(s => status(s) === "on").length + " / " + students.length, "Students active"],
+      [students.filter(s => catOf(s) === "student" && status(s) === "on").length + " / " + students.filter(s => catOf(s) === "student").length, "Students active"],
+      [students.filter(s => catOf(s) === "visitor").length, "Visitors"],
       [students.filter(s => s.last_seen_at && Date.parse(s.last_seen_at) > week).length, "Used the app this week"],
       [sum("quiz_attempts"), "Chapter quizzes finished"],
       [sum("interview_answers"), "Interview answers"],
@@ -694,12 +910,12 @@ const Admin = (function () {
   }
 
   function listCsv() {
-    const rows = [["Name", "First name (typed by student)", "Last name (typed by student)", "Mobile (typed by student)",
-      "Trade", "Batch", "Mobile (entered here)", "Access code", "Status", "Access ends", "Phones used",
+    const rows = [["Name", "Student / Visitor", "Enrolled", "First name (typed by student)", "Last name (typed by student)", "Mobile (typed by student)",
+      "Trade", "Batch", "Mobile (entered here)", "Signs in with code", "Personal code", "Status", "Access ends", "Phones used",
       "Chapter quizzes", "Quiz average %", "Interview answers", "Interview average /10", "Last seen", "Added"]];
     filtered().forEach(s => rows.push([
-      s.name, s.first_name, s.last_name, s.mobile,
-      TRADE_NAME[s.trade] || s.trade, s.batch, s.phone, showCode(s.code), STATUS_TEXT[status(s)],
+      s.name, CAT_TEXT[catOf(s)], enrollText(s.enroll_month, ""), s.first_name, s.last_name, s.mobile,
+      TRADE_NAME[s.trade] || s.trade, s.batch, s.phone, showCode(signinCode(s)), showCode(s.code), STATUS_TEXT[status(s)],
       s.expires_on || "", s.devices, s.quiz_attempts, s.quiz_avg == null ? "" : s.quiz_avg,
       s.interview_answers, s.interview_avg == null ? "" : s.interview_avg,
       s.last_seen_at ? when(s.last_seen_at, true) : "", when(s.created_at)
@@ -716,7 +932,8 @@ const Admin = (function () {
     const s = cur();
     if (!s) return;
     $("dName").textContent = s.name;
-    $("dSub").textContent = [TRADE_NAME[s.trade] || s.trade, s.batch, STATUS_TEXT[status(s)]].filter(Boolean).join(" · ");
+    $("dSub").textContent = [CAT_TEXT[catOf(s)], s.enroll_month ? "enrolled " + enrollText(s.enroll_month) : "",
+      TRADE_NAME[s.trade] || s.trade, s.batch, STATUS_TEXT[status(s)]].filter(Boolean).join(" · ");
     $("dCode").textContent = showCode(s.code);
     $("dSelf").innerHTML = s.details_at
       ? "<div><span>First name (typed on phone)</span>" + esc(s.first_name) + "</div>" +
@@ -725,8 +942,11 @@ const Admin = (function () {
         "<div><span>Signed in on a phone</span>" + when(s.details_at, true) + "</div>"
       : '<div class="muted">Not signed in on a phone yet - their name and mobile number appear here once they enter the code.</div>';
     const via = s.signup_code_id && signups.find(c => c.id === s.signup_code_id);
-    if (via) $("dSelf").innerHTML += "<div><span>Joined with</span>sign-up code “" + esc(via.label) + "”</div>";
+    if (via) $("dSelf").innerHTML += "<div><span>Joined with</span>" + esc(CAT_TEXT[via.category] || "Student") +
+      " code " + esc(showCode(via.code)) + " “" + esc(via.label) + "”</div>";
     $("eName").value = s.name;
+    $("eCat").value = catOf(s);
+    $("eEnroll").value = s.enroll_month ? String(s.enroll_month).slice(0, 7) : "";
     $("eTrade").value = s.trade || "cnc";
     $("eBatch").value = s.batch || "";
     $("ePhone").value = s.phone || "";
@@ -786,6 +1006,7 @@ const Admin = (function () {
     if (!phone) { $("ePhone").focus(); return toast("Type a 10-digit mobile number."); }
     const patch = {
       name: $("eName").value.trim(), trade: $("eTrade").value, batch: $("eBatch").value.trim(),
+      category: $("eCat").value, enroll_month: $("eEnroll").value ? $("eEnroll").value + "-01" : null,
       phone: phone, expires_on: $("eExp").value || null,
       daily_ai_limit: isFinite(lim) && lim >= 0 ? lim : s.daily_ai_limit,
       notes: $("eNotes").value.trim(), active: $("eActive").checked
@@ -857,7 +1078,8 @@ const Admin = (function () {
     ev.preventDefault();
     const row = {
       name: $("aName").value.trim(), trade: $("aTrade").value, batch: $("aBatch").value.trim(),
-      phone: cleanMobile($("aPhone").value), expires_on: $("aExp").value || null
+      phone: cleanMobile($("aPhone").value), expires_on: $("aExp").value || null,
+      enroll_month: $("aEnroll").value ? $("aEnroll").value + "-01" : null
     };
     if (!row.name) return;
     if (!row.phone) {
@@ -903,7 +1125,8 @@ const Admin = (function () {
       $("batchMsg").hidden = false;
       return;
     }
-    const base = { trade: $("bTrade").value, batch: $("bBatch").value.trim(), expires_on: $("bExp").value || null };
+    const base = { trade: $("bTrade").value, batch: $("bBatch").value.trim(), expires_on: $("bExp").value || null,
+      enroll_month: $("bEnroll").value ? $("bEnroll").value + "-01" : null };
     const made = [];
     try {
       for (const p of people) {
@@ -971,11 +1194,14 @@ const Admin = (function () {
     $("signupList").innerHTML = signups.map(c => {
       const st = !c.active ? "off" : c.expires_on && c.expires_on < istToday() ? "exp" : "on";
       const n = students.filter(s => s.signup_code_id === c.id).length;
+      const vis = c.category === "visitor";
       return '<div class="bar" style="align-items:center;margin:12px 0 0" data-sc="' + c.id + '">' +
         '<div class="code" style="font-size:22px;min-width:150px">' + esc(showCode(c.code)) + "</div>" +
-        '<div class="grow"><b>' + esc(c.label) + '</b> <span class="pill ' + st + '">' + STATUS_TEXT[st] + "</span>" +
+        '<div class="grow"><span class="pill ' + (vis ? "vis" : "stu") + '">' + (vis ? "Visitors" : "Students") + "</span> <b>" + esc(c.label) +
+        '</b> <span class="pill ' + st + '">' + STATUS_TEXT[st] + "</span>" +
         '<div class="muted" style="font-size:13px">' + esc(c.batch) + (c.trade ? " · " + esc(TRADE_NAME[c.trade] || c.trade) : "") +
-        " · " + n + " joined" + (c.expires_on ? " · until " + esc(c.expires_on) : "") + "</div></div>" +
+        " · " + n + " joined · AI " + esc(c.daily_ai_limit == null ? 150 : c.daily_ai_limit) + " a day each" +
+        (c.expires_on ? " · until " + esc(c.expires_on) : "") + "</div></div>" +
         '<button data-act="copy">Copy</button>' +
         '<button data-act="toggle">' + (c.active ? "Turn off" : "Turn on") + "</button>" +
         '<button data-act="change">Change code</button>' +
@@ -983,22 +1209,38 @@ const Admin = (function () {
     }).join("") || '<p class="muted" style="margin:10px 0 0">No sign-up code yet.</p>';
   }
 
+  /* Each kind of user has its own code: offer the kind that has none yet */
   function openSignup() {
     $("signupForm").reset();
+    const has = k => signups.some(c => (c.category || "student") === k && c.active);
+    $("sCat").value = has("student") && !has("visitor") ? "visitor" : "student";
+    signupDefaults();
     $("signupDlg").hidden = false;
     $("sLabel").focus();
   }
 
+  /* A visitor code: a lower AI limit, to keep the AI quota for students */
+  function signupDefaults() {
+    const vis = $("sCat").value === "visitor";
+    $("sLabel").value = vis ? "Visitors" : "Students";
+    $("sBatch").value = vis ? "Visitors" : "Open sign-up";
+    $("sLimit").value = vis ? 30 : 150;
+  }
+
   async function makeSignup(ev) {
     ev.preventDefault();
-    const row = { label: $("sLabel").value.trim() || "Everyone", batch: $("sBatch").value.trim() || "Open sign-up",
-      trade: $("sTrade").value, expires_on: $("sExp").value || null };
+    const lim = parseInt($("sLimit").value, 10);
+    const row = { category: $("sCat").value, label: $("sLabel").value.trim() || "Everyone",
+      batch: $("sBatch").value.trim() || "Open sign-up", trade: "",
+      daily_ai_limit: isFinite(lim) && lim >= 0 ? lim : 150, expires_on: $("sExp").value || null };
     try {
       const r = await withNewCode(code => sb.from("signup_codes").insert(Object.assign({ code: code }, row)));
       $("signupDlg").hidden = true;
       await load();
-      showCodes([{ name: "Sign-up code: " + row.label, batch: row.batch, code: r.code }],
-        "Share this one code with all your students. Each types it with their own name and mobile number.");
+      showCodes([{ name: (row.category === "visitor" ? "Visitor" : "Student") + " sign-up code: " + row.label, batch: row.batch, code: r.code }],
+        row.category === "visitor"
+          ? "Share this code with visitors. They choose Visitor on the phone and type it with their name and mobile number."
+          : "Share this one code with all your students. They choose Student on the phone and type it with their name, mobile number, enrollment month and trade.");
     } catch (e) { fail(e); }
   }
 
@@ -1083,8 +1325,7 @@ const Admin = (function () {
   function wire() {
     tradeOptions($("fTrade"), true);
     ["eTrade", "aTrade", "bTrade"].forEach(id => tradeOptions($(id), false));
-    tradeOptions($("sTrade"), false);
-    $("sTrade").insertAdjacentHTML("afterbegin", '<option value="" selected>Any (set later)</option>');
+    $("sCat").addEventListener("change", signupDefaults);
     $("btnNewSignup").addEventListener("click", openSignup);
     $("signupForm").addEventListener("submit", makeSignup);
     $("signupCancel").addEventListener("click", () => { $("signupDlg").hidden = true; });
@@ -1109,7 +1350,14 @@ const Admin = (function () {
     $("repBatchCsv").addEventListener("click", batchCsv);
     $("repDone").addEventListener("click", () => { $("repDlg").hidden = true; });
     $("btnBackup").addEventListener("click", downloadBackup);
-    ["q", "fTrade", "fBatch", "fStatus"].forEach(id => $(id).addEventListener("input", render));
+    ["q", "fTrade", "fBatch", "fStatus", "fCat", "fEnroll", "fCode"].forEach(id => $(id).addEventListener("input", render));
+    $("btnMarks").addEventListener("click", openMarks);
+    $("mTrade").addEventListener("change", fillMarkChapters);
+    $("marksDlg").addEventListener("change", ev => { if (ev.target.id !== "mTrade") previewMarks(); });
+    $("mAll").addEventListener("click", () => tickChapters(true));
+    $("mNone").addEventListener("click", () => tickChapters(false));
+    $("marksCsv").addEventListener("click", marksCsv);
+    $("marksDone").addEventListener("click", () => { $("marksDlg").hidden = true; });
     $("btnReload").addEventListener("click", load);
     $("btnCsv").addEventListener("click", listCsv);
     $("btnAdd").addEventListener("click", openAdd);
@@ -1150,6 +1398,7 @@ const Admin = (function () {
       else if (!$("mfaDlg").hidden) mfaEnrolCancel();
       else if (!$("assignDlg").hidden) $("assignDlg").hidden = true;
       else if (!$("repDlg").hidden) $("repDlg").hidden = true;
+      else if (!$("marksDlg").hidden) $("marksDlg").hidden = true;
       else if (!$("detail").hidden) closeStudent();
     });
   }

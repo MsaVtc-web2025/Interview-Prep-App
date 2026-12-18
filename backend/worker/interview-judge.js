@@ -15,7 +15,7 @@
  * anywhere else.
  *
  * Once Supabase is set up (students.js), every one of those calls must carry a
- * student's access token, and /access, /me and /progress handle the codes and
+ * student's access token, and /access, /me, /details and /progress handle the codes and
  * the scores the app sends in.
  *
  * Deploy: see README.md in this folder.
@@ -631,7 +631,7 @@ export default {
     const path = new URL(request.url).pathname.replace(/\/+$/, "");
 
     // Access codes and scores - students.js
-    if (/\/(access|me|progress)$/.test(path)) return studentRoute(path, request, env, ctx, head, json);
+    if (/\/(access|me|details|progress)$/.test(path)) return studentRoute(path, request, env, ctx, head, json);
 
     if (!env.GEMINI_API_KEY && !env.GROQ_API_KEY && !env.AI && !vllmOn(env)) return json({ error: "not_configured" }, 500, head);
 

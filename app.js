@@ -431,6 +431,7 @@ function relocalize() {
   if (!$("scProfile").hidden) paintSettings();
   if (!$("scConsent").hidden) paintConsent();
   if (!$("scWelcome").hidden) paintTrackSelect();
+  if (!$("scAccess").hidden) paintAccChoices();
   Roadmap.relocalize();
   if (!$("scQuizReport").hidden) Quiz.renderReport();
   if (!$("scSummary").hidden) renderSummary();
@@ -459,6 +460,8 @@ let curScreen = "splash";        // which screen is open - used by the back butt
 function show(which) {
   // Until this phone has an access code, the code screen is the only screen
   if (which !== "access" && !Access.allowed()) which = "access";
+  // A student who joined before enrollment was asked gives it once, here
+  else if (which !== "access" && accNeedsDetails()) { which = "access"; accMode("details"); }
   // And until the student has seen what leaves the phone, the consent screen
   if (which !== "access" && which !== "consent" && !consentGiven()) which = "consent";
   if (which === "consent") paintConsent();
@@ -647,7 +650,12 @@ function paintTrackSelect() {
   sel.value = getCourse(keep) ? keep : "";
 }
 
+/* Signed in with an access code, the trade is the one given at sign-up (a
+   visitor sees every course), so the dropdown is not offered */
+function trackLocked() { return Access.enabled() && !!Access.student(); }
+
 function saveTrack() {
+  if (trackLocked()) return;
   state.settings.track = $("utrack").value;
   save();
   renderTiles();
@@ -657,6 +665,7 @@ function openWelcome() {
   $("uname").value = userName();
   $("utrack").innerHTML = "";        // reread the saved choice
   paintTrackSelect();
+  $("utrack").closest(".fld").hidden = trackLocked();
   show("welcome");
 }
 
@@ -1856,7 +1865,7 @@ function paintVoicePick() {
 
    The code screen, and the student this phone is signed in as in Profile. */
 
-const ACC_ERRORS = ["need_first", "need_last", "bad_mobile", "empty", "bad_code", "inactive", "expired", "code_changed", "removed",
+const ACC_ERRORS = ["need_first", "need_last", "bad_mobile", "need_enroll", "need_trade", "wrong_category", "empty", "bad_code", "inactive", "expired", "code_changed", "removed",
   "no_access", "need_code", "offline", "server", "too_many_tries", "access_unavailable"];
 
 function accError(why) {
@@ -1874,8 +1883,112 @@ function openAccess(why) {
   $("accFirst").value = me.first || "";
   $("accLast").value = me.last || "";
   $("accMobile").value = me.mobile || "";
+  paintAccChoices(me.enroll || "", me.trade || "");
+  setAccCat(me.category || "student");
+  accMode("signup");
   accStep("me");
   show("access");
+}
+
+/* Student or visitor. A visitor gives only name and mobile number, and gets
+   the institute's Visitor code; a student also gives when they enrolled and
+   their one trade. */
+let accCat = "student";
+
+function setAccCat(c) {
+  accCat = c === "visitor" ? "visitor" : "student";
+  Array.prototype.forEach.call($("accCat").children, b =>
+    b.classList.toggle("on", b.getAttribute("data-c") === accCat));
+  $("accStudentBox").hidden = accCat !== "student";
+  $("accCodeLead").hidden = accCat !== "student";
+  $("accCodeLeadV").hidden = accCat === "student";
+}
+
+/* "signup": the whole form. "details": only enrollment and trade, for a
+   student who joined before they were asked (Access.student().needs). */
+function accMode(m) {
+  const det = m === "details";
+  $("accCatBox").hidden = $("accWhoBox").hidden = $("accMeHead").hidden = det;
+  $("accDetHead").hidden = !det;
+  $("btnAccNext").hidden = det;
+  $("btnAccSave").hidden = !det;
+  if (det) {
+    const st = Access.student() || {};
+    if (!$("accTrade").options.length) paintAccChoices(st.enroll || "", st.trade || "");
+    setAccCat("student");
+    accStep("me");
+  }
+}
+
+function accNeedsDetails() {
+  const st = Access.enabled() && Access.student();
+  return !!(st && st.needs);
+}
+
+/* The month and year boxes (this year back to ten years ago) and the trades:
+   every course with a trade of its own, one to choose */
+function paintAccChoices(enroll, trade) {
+  const keepM = $("accMonth").value || String(enroll).slice(5, 7);
+  const keepY = $("accYear").value || String(enroll).slice(0, 4);
+  const keepT = $("accTrade").value || trade;
+  const loc = { en: "en-IN", gu: "gu-IN", hi: "hi-IN" }[getLang()] || "en-IN";
+  let months = "";
+  for (let m = 1; m <= 12; m++) {
+    let name;
+    try { name = new Date(Date.UTC(2000, m - 1, 15)).toLocaleString(loc, { month: "long", timeZone: "UTC" }); }
+    catch (e) { name = String(m); }
+    months += '<option value="' + (m < 10 ? "0" : "") + m + '">' + esc(name) + "</option>";
+  }
+  $("accMonth").innerHTML = '<option value="">' + esc(t("acc.month")) + "</option>" + months;
+  const y = +istDay().slice(0, 4);
+  let years = "";
+  for (let i = y; i >= y - 10; i--) years += '<option value="' + i + '">' + i + "</option>";
+  $("accYear").innerHTML = '<option value="">' + esc(t("acc.year")) + "</option>" + years;
+  $("accTrade").innerHTML = '<option value="">' + esc(t("acc.tradePick")) + "</option>" +
+    COURSES.filter(c => c.mode === "technical").map(c =>
+      '<option value="' + esc(c.id) + '">' + esc(c.icon + " " + tCourse(c, "name")) + "</option>").join("");
+  $("accMonth").value = keepM;
+  $("accYear").value = keepY;
+  $("accTrade").value = getCourse(keepT) ? keepT : "";
+}
+
+/* What the form holds now, in the shape Access.enter and saveDetails take */
+function accForm() {
+  const m = $("accMonth").value, y = $("accYear").value;
+  return {
+    first: $("accFirst").value, last: $("accLast").value, mobile: $("accMobile").value,
+    category: accCat, enroll: m && y ? y + "-" + m : "", trade: $("accTrade").value
+  };
+}
+
+/* The student's trade decides Practice: General Interview and that trade.
+   A visitor sees every course. */
+function applyStudentTrade(st) {
+  if (!st) return;
+  if (st.category === "visitor") state.settings.track = "";
+  else if (st.trade && getCourse(st.trade)) state.settings.track = st.trade;
+}
+
+/* "details" mode: send the enrollment month and trade, then carry on */
+function saveAccDetails() {
+  const b = $("btnAccSave");
+  if (b.disabled) return;
+  $("accMsg").hidden = true;
+  b.disabled = true;
+  const tok = showLoader("load.code", 300);
+  Access.saveDetails(accForm()).then(r => {
+    hideLoader(tok);
+    b.disabled = false;
+    if (!r.ok) {
+      accShowError(r.error);
+      if (ACC_BOX[r.error]) $(ACC_BOX[r.error]).focus();
+      return;
+    }
+    applyStudentTrade(r.student);
+    save();
+    renderDash();
+    firstScreen();
+  });
 }
 
 /* The code screen has two steps: the student's name and mobile number first,
@@ -1893,7 +2006,7 @@ function accShowError(why) {
 
 /* Step 1 -> step 2, once the name and mobile number look right */
 function accNext() {
-  const me = Access.cleanDetails({ first: $("accFirst").value, last: $("accLast").value, mobile: $("accMobile").value });
+  const me = Access.cleanDetails(accForm());
   if (me.error) { accShowError(me.error); $(ACC_BOX[me.error]).focus(); return; }
   $("accMsg").hidden = true;
   accStep("code");
@@ -1901,7 +2014,8 @@ function accNext() {
 }
 
 /* The box a wrong entry belongs to - focused, so the student sees where */
-const ACC_BOX = { need_first: "accFirst", need_last: "accLast", bad_mobile: "accMobile" };
+const ACC_BOX = { need_first: "accFirst", need_last: "accLast", bad_mobile: "accMobile",
+  need_enroll: "accMonth", need_trade: "accTrade" };
 
 function submitAccess() {
   const b = $("btnAccess");
@@ -1909,7 +2023,7 @@ function submitAccess() {
   b.disabled = true;
   b.textContent = t("acc.checking");
   $("accMsg").hidden = true;
-  const details = { first: $("accFirst").value, last: $("accLast").value, mobile: $("accMobile").value };
+  const details = accForm();
   const tok = showLoader("load.code", 300);
   Access.enter($("accCode").value, details).then(r => {
     hideLoader(tok);
@@ -1923,8 +2037,8 @@ function submitAccess() {
     }
     $("accCode").value = "";
     setUser(r.me.first + " " + r.me.last, "code");
-    // The trade the institute enrolled them in comes first on Practice
-    if (r.student.trade && getCourse(r.student.trade)) state.settings.track = r.student.trade;
+    // Practice shows General Interview and the student's trade; a visitor, every course
+    applyStudentTrade(r.student);
     save();
     toast(t("acc.welcome", { name: firstName() }));
     goTab("stats");                                   // Home first
@@ -1992,6 +2106,13 @@ $("accMobile").addEventListener("keydown", ev => {
   if (ev.key === "Enter") { ev.preventDefault(); accNext(); }
 });
 $("btnAccNext").addEventListener("click", accNext);
+$("btnAccSave").addEventListener("click", saveAccDetails);
+$("accCat").addEventListener("click", ev => {
+  const b = ev.target.closest("button[data-c]");
+  if (!b) return;
+  setAccCat(b.getAttribute("data-c"));
+  $("accMsg").hidden = true;
+});
 $("btnAccBack").addEventListener("click", () => { $("accMsg").hidden = true; accStep("me"); $("accFirst").focus(); });
 $("btnAccSend").addEventListener("click", () => {
   Access.flush().then(paintAccess);
@@ -2554,7 +2675,16 @@ function boot(lang) {
      load the student's own trade's book in the background, so Chapter Quiz
      opens at once when they tap it. */
   setTimeout(() => {
-    Access.recheck().then(() => { Access.flush(); paintAssignments(); }).catch(() => {});
+    Access.recheck().then(() => {
+      // The institute may have moved the student to another trade
+      const before = state.settings.track;
+      applyStudentTrade(Access.student());
+      if (state.settings.track !== before) { save(); renderTiles(); }
+      // Joined before enrollment was asked: ask it now
+      if (accNeedsDetails() && curScreen !== "access" && curScreen !== "consent") show(curScreen);
+      Access.flush();
+      paintAssignments();
+    }).catch(() => {});
     // The student's trade, and any trade with a chapter given to them, so the
     // names show in the app's language and the chapter opens at once
     const want = new Set(Access.assignments().map(a => a.course));

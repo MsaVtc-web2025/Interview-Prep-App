@@ -320,6 +320,20 @@ section("Notifications");
     check(legacy && legacy.bytes.length === 7 && legacy.lang === "en", "audio: the older base64 JSON upload still works");
     check(audio.toBase64(new Uint8Array([1, 2, 3, 250])) === btoa(String.fromCharCode(1, 2, 3, 250)), "audio: base64 matches btoa");
 
+    // Sign-up: student or visitor, and a student's enrollment month and trade
+    const stu = await import("../backend/worker/students.js");
+    const ym = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 7);
+    const ok = stu.cleanSignup({ category: "student", enroll: ym, trade: "cnc" });
+    check(ok.category === "student" && ok.enroll === ym && ok.trade === "cnc", "signup: a student with this month and a trade is accepted");
+    check(stu.cleanSignup({ category: "student", trade: "cnc" }).error === "need_enroll", "signup: a student without enrollment is refused");
+    check(stu.cleanSignup({ category: "student", enroll: "2026-13", trade: "cnc" }).error === "need_enroll", "signup: month 13 is refused");
+    check(stu.cleanSignup({ category: "student", enroll: (+ym.slice(0, 4) + 1) + "-01", trade: "cnc" }).error === "need_enroll", "signup: a month still to come is refused");
+    check(stu.cleanSignup({ category: "student", enroll: ym, trade: "interview" }).error === "need_trade", "signup: General Interview is not a trade");
+    check(stu.cleanSignup({ category: "student", enroll: ym }).error === "need_trade", "signup: a student without a trade is refused");
+    const vis = stu.cleanSignup({ category: "visitor", enroll: "junk", trade: "cnc" });
+    check(vis.category === "visitor" && !vis.enroll && !vis.trade, "signup: a visitor needs neither, and gets no trade");
+    check(stu.cleanSignup({}).error === "need_enroll", "signup: no category means student, who must give enrollment");
+
     // vLLM (our own server): off without both secrets, then a stubbed fetch
     const vllm = await import("../backend/worker/vllm.js");
     check(vllm.vllmChatModels({ VLLM_URL: "https://llm.x" }).length === 0, "vllm: off without VLLM_API_KEY");

@@ -25,7 +25,7 @@ const Access = (function () {
 
   const KEY = "ip.access.v1";          // {token, student, checkedAt}, or {open, checkedAt}
   const DEVICE_KEY = "ip.device.v1";   // a random id for this phone
-  const ME_KEY = "ip.me.v1";           // {first, last, mobile} last typed, to fill the boxes again
+  const ME_KEY = "ip.me.v1";           // {first, last, mobile, category, enroll, trade} last typed, to fill the boxes again
   /* Ask the Worker "still allowed?" at most this often. It also brings the
      chapters the instructor has assigned, so an hour, not six. */
   const RECHECK_MS = 3600 * 1000;
@@ -138,7 +138,23 @@ const Access = (function () {
     if (!first) return { error: "need_first" };
     if (!last) return { error: "need_last" };
     if (!/^[6-9]\d{9}$/.test(mobile)) return { error: "bad_mobile" };
-    return { first, last, mobile };
+    const su = cleanSignup(d);
+    if (su.error) return su;
+    return Object.assign({ first, last, mobile }, su);
+  }
+
+  /* Student or visitor; a student also gives the month and year they enrolled
+     ("2026-07", not a month still to come) and their one trade. A visitor
+     gives neither - they see every course. As the Worker checks it. */
+  function cleanSignup(d) {
+    const category = d.category === "visitor" ? "visitor" : "student";
+    if (category === "visitor") return { category, enroll: "", trade: "" };
+    const enroll = String(d.enroll || "");
+    const now = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(enroll) || enroll > now) return { error: "need_enroll" };
+    const trade = String(d.trade || "");
+    if (!trade || trade === "interview") return { error: "need_trade" };
+    return { category, enroll, trade };
   }
 
   /* What was typed last time on this phone - the boxes are filled with it
@@ -156,7 +172,10 @@ const Access = (function () {
     if (!clean) return Promise.resolve({ ok: false, error: "empty" });
     if (navigator.onLine === false) return Promise.resolve({ ok: false, error: "offline" });
     write(null);
-    return post("/access", { code: clean, device: device(), first: me.first, last: me.last, mobile: me.mobile })
+    return post("/access", {
+      code: clean, device: device(), first: me.first, last: me.last, mobile: me.mobile,
+      category: me.category, enroll: me.enroll, trade: me.trade
+    })
       .then(res => res.json().catch(() => ({})).then(j => {
         if (res.ok && j && j.token && j.student) {
           write({ token: j.token, student: j.student, checkedAt: Date.now(), assignments: cleanAssignments(j.assignments) });
@@ -164,6 +183,26 @@ const Access = (function () {
           return { ok: true, student: j.student, me: me };
         }
         return { ok: false, error: (j && j.error) || (res.status >= 500 ? "server" : "bad_code") };
+      }))
+      .catch(() => ({ ok: false, error: "offline" }));
+  }
+
+  /* A student who joined before enrollment was asked (student().needs): the
+     month and year they enrolled and their trade, given once. Resolves
+     {ok:true, student} or {ok:false, error}. */
+  function saveDetails(details) {
+    const su = cleanSignup(Object.assign({}, details, { category: "student" }));
+    if (su.error) return Promise.resolve({ ok: false, error: su.error });
+    if (navigator.onLine === false) return Promise.resolve({ ok: false, error: "offline" });
+    return post("/details", { enroll: su.enroll, trade: su.trade }).then(seen)
+      .then(res => res.json().catch(() => ({})).then(j => {
+        const now = cur();
+        if (res.ok && j && j.student && now) {
+          write(Object.assign({}, now, { student: j.student, checkedAt: Date.now(), assignments: cleanAssignments(j.assignments) }));
+          try { localStorage.setItem(ME_KEY, JSON.stringify(Object.assign(lastDetails(), su))); } catch (e) {}
+          return { ok: true, student: j.student };
+        }
+        return { ok: false, error: (j && j.error) || (res.status >= 500 ? "server" : "no_access") };
       }))
       .catch(() => ({ ok: false, error: "offline" }));
   }
@@ -284,7 +323,7 @@ const Access = (function () {
 
   return {
     enabled, allowed, student, sid, device, headers, seen, onLocked, onDenied, assignments,
-    enter, probe, recheck, signOut, flush, unsent, lastDetails, cleanDetails,
+    enter, saveDetails, probe, recheck, signOut, flush, unsent, lastDetails, cleanDetails,
     // exposed for tests
     interviewRow, quizRow, ACCESS_URL
   };

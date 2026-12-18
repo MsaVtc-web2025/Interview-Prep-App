@@ -133,6 +133,34 @@ From this moment AI marking needs a code, so do step 5 right after.
 3. Every phone now asks for a code the next time the app opens online. Test with
    one code before handing them all out.
 
+## Students and Visitors (December 2026)
+
+The app's sign-in asks **Student** or **Visitor** first. Each has its own
+sign-up code, made on the admin page (**+ Make a sign-up code → For**):
+
+- **Student**: name, mobile number, **enrollment month & year** and **one
+  trade**, then the Student code. Practice shows General Interview and that
+  trade; only an admin can change the trade (open the student → Trade).
+- **Visitor**: name and mobile number only, then the Visitor code. Visitors see
+  every course, with a lower AI limit (30 a day by default, set on the code).
+
+A code typed under the wrong choice is refused with a message saying so.
+Students who joined before this change are asked once, on their phone, for
+their enrollment month and trade.
+
+**Switching it on, in this order:**
+
+1. Run [`schema.sql`](schema.sql) again (adds the category and enrollment
+   columns).
+2. On the admin page, **Download a backup**.
+3. Run [`cleanup-2026-12-codes.sql`](cleanup-2026-12-codes.sql): PART 1 first
+   to see the counts, then PART 2. It keeps sign-up code D9TT-DC26 as the
+   Student code with everyone who joined with it, and deletes every other
+   student (with their results) and every other sign-up code. It cannot be
+   undone.
+4. Deploy the Worker (`/access` and `/details` changed), then publish the app.
+5. Admin page → **+ Make a sign-up code → For: Visitors**, and share it.
+
 ## Day to day
 
 | To… | In admin.html |
@@ -148,6 +176,8 @@ From this moment AI marking needs a code, so do step 5 right after.
 | Remove a finished batch (the retention rule in `docs/DATA-RETENTION.md`) | Choose the batch → **Delete this batch**. Download the CSV first if the numbers are still needed. |
 | Give a batch a chapter to do | Choose the batch → **+ Assign a chapter**: trade, chapter (the same list a phone shows, parts included), due date, a note. Phones show it within the hour; the card shows who has done it and who has not. |
 | A month at a glance, for the institute or a funder | **Reports**: by batch, who used the app, quizzes, averages, and who is improving (latest five interview answers against the first five). **Month by student (CSV)**; with a batch chosen, **Batch results (CSV)**. |
+| Find students by kind, month or code | Filters **Who** (Students / Visitors), **Enrolled** (month, or *Not given*), **Access code** (the sign-up code they joined with, or a personal one made here) |
+| Chapter-wise marks for Excel | Filter the list to the students you want, then **Chapter marks (CSV)**: choose the trade's chapters, one row per student (a column per chapter) or one row per student per chapter, the student columns and the marks (best, last, average, attempts, last done), and whether students with nothing done are included. A preview shows the first rows. |
 | Keep a copy off Supabase | **Download a backup**, once a term: every table in one file. It holds names, mobile numbers and codes - keep it on the institute's drive only. |
 
 **Many phones on one code** (see *Phones used*) usually means the code was

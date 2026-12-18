@@ -132,6 +132,30 @@ alter table public.students add column if not exists signup_code_id uuid
   references public.signup_codes(id) on delete set null;
 create index if not exists students_mobile_idx on public.students (mobile);
 
+-- Two kinds of user, each with its own sign-up code: students of MSA-VTC, and
+-- visitors trying the app. A student gives the month and year they enrolled
+-- and their one trade at sign-up; a visitor gives only name and mobile and
+-- sees every course. A visitor's code makes records with a lower AI limit.
+alter table public.signup_codes add column if not exists category text not null default 'student';
+alter table public.signup_codes add column if not exists daily_ai_limit integer not null default 150;
+alter table public.students add column if not exists category text not null default 'student';
+alter table public.students add column if not exists enroll_month date;    -- the 1st of the month
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'signup_codes_category_chk') then
+    alter table public.signup_codes add constraint signup_codes_category_chk
+      check (category in ('student', 'visitor'));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'signup_codes_limit_chk') then
+    alter table public.signup_codes add constraint signup_codes_limit_chk check (daily_ai_limit >= 0);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'students_category_chk') then
+    alter table public.students add constraint students_category_chk
+      check (category in ('student', 'visitor'));
+  end if;
+end $$;
+create index if not exists students_category_idx on public.students (category, enroll_month);
+
 create index if not exists quiz_attempts_student_idx on public.quiz_attempts (student_id, finished_at desc);
 create index if not exists interview_answers_student_idx on public.interview_answers (student_id, answered_at desc);
 create index if not exists students_batch_idx on public.students (batch);
@@ -252,6 +276,7 @@ group by student_id, course;
 drop view if exists public.student_overview;
 create view public.student_overview with (security_invoker = true) as
 select s.*,
+       (select c.code from public.signup_codes c where c.id = s.signup_code_id)          as signup_code,
        (select count(*) from public.devices d where d.student_id = s.id)                as devices,
        (select count(*) from public.quiz_attempts q where q.student_id = s.id)          as quiz_attempts,
        (select round(avg(q.pct)) from public.quiz_attempts q where q.student_id = s.id) as quiz_avg,

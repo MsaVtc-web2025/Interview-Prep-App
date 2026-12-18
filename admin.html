@@ -67,6 +67,17 @@ tbody tr.click{cursor:pointer}
 .pill.on{background:var(--goodbg);color:var(--good)}
 .pill.off{background:var(--badbg);color:var(--bad)}
 .pill.exp{background:var(--midbg);color:var(--mid)}
+.pill.stu{background:var(--chip);color:var(--accent)}
+.pill.vis{background:var(--midbg);color:var(--mid)}
+.code small{display:block;font-weight:500;font-size:11.5px;color:var(--muted);letter-spacing:0;font-family:system-ui,sans-serif}
+/* Chapter marks: tick-box lists */
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:2px 12px;margin:4px 0 0}
+.checks.ch{grid-template-columns:1fr;max-height:230px;overflow-y:auto;border:1px solid var(--line);border-radius:9px;padding:6px 10px}
+.checks label{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:500;color:var(--ink);margin:4px 0;text-transform:none}
+.checks input,.radios input{width:auto;min-height:0}
+.radios label{display:flex;gap:8px;align-items:center;font-size:14px;font-weight:500;color:var(--ink);margin:6px 0}
+fieldset{border:1px solid var(--line);border-radius:var(--r);padding:8px 12px 10px;margin:12px 0 0}
+legend{font-size:13px;font-weight:700;color:var(--muted);padding:0 4px}
 .pct.hi{color:var(--good)} .pct.mid{color:var(--mid)} .pct.lo{color:var(--bad)}
 .muted{color:var(--muted)}
 .empty{padding:28px;text-align:center;color:var(--muted)}
@@ -157,8 +168,8 @@ tbody tr.click{cursor:pointer}
     <div class="card" style="margin-bottom:14px">
       <div class="bar" style="align-items:center;margin:0">
         <div class="grow">
-          <b>Sign-up code for everyone</b>
-          <div class="muted" style="font-size:13px">One code for all students. Each one types it with their own name and mobile number and gets a record of their own, so results never mix.</div>
+          <b>Sign-up codes: Students and Visitors</b>
+          <div class="muted" style="font-size:13px">One code for all students and a different one for visitors. Each person types it with their own name and mobile number and gets a record of their own, so results never mix. Students also give their enrollment month and year and their trade.</div>
         </div>
         <button id="btnNewSignup">+ Make a sign-up code</button>
       </div>
@@ -167,7 +178,12 @@ tbody tr.click{cursor:pointer}
 
     <div class="bar">
       <div class="grow"><label for="q">Search</label><input id="q" type="search" placeholder="Name, code, phone…"></div>
+      <div><label for="fCat">Who</label>
+        <select id="fCat"><option value="">All</option><option value="student">Students</option><option value="visitor">Visitors</option></select>
+      </div>
+      <div><label for="fEnroll">Enrolled</label><select id="fEnroll"></select></div>
       <div><label for="fTrade">Trade</label><select id="fTrade"></select></div>
+      <div><label for="fCode">Access code</label><select id="fCode"></select></div>
       <div><label for="fBatch">Batch</label><select id="fBatch"></select></div>
       <div><label for="fStatus">Status</label>
         <select id="fStatus">
@@ -183,6 +199,7 @@ tbody tr.click{cursor:pointer}
       <button id="btnDeleteBatch" class="danger" disabled title="Choose a batch first">Delete this batch</button>
       <div class="grow"></div>
       <button id="btnReports">Reports</button>
+      <button id="btnMarks" title="Chapter-wise marks of the students listed below">Chapter marks (CSV)</button>
       <button id="btnCsv">Download list (CSV)</button>
       <button id="btnBackup" title="Every table, as one file to keep on the institute's drive">Download a backup</button>
       <button id="btnReload">Refresh</button>
@@ -204,7 +221,7 @@ tbody tr.click{cursor:pointer}
       <table>
         <thead>
           <tr>
-            <th>Name</th><th>Trade</th><th>Batch</th><th>Mobile</th><th>Code</th><th>Status</th>
+            <th>Name</th><th>Who</th><th>Enrolled</th><th>Trade</th><th>Batch</th><th>Mobile</th><th>Access code</th><th>Status</th>
             <th class="num">Phones</th><th class="num">Quizzes</th><th class="num">Quiz avg</th>
             <th class="num">Interview</th><th class="num">Int. avg</th><th class="num">AI today</th><th>Last seen</th>
           </tr>
@@ -241,6 +258,10 @@ tbody tr.click{cursor:pointer}
     <form class="card" style="margin-top:12px" id="dForm">
       <div class="row2">
         <div><label for="eName">Name</label><input id="eName" required maxlength="80"></div>
+        <div><label for="eCat">Who</label>
+          <select id="eCat"><option value="student">Student</option><option value="visitor">Visitor</option></select>
+        </div>
+        <div><label for="eEnroll">Enrolled (month)</label><input id="eEnroll" type="month"></div>
         <div><label for="eTrade">Trade</label><select id="eTrade"></select></div>
         <div><label for="eBatch">Batch</label><input id="eBatch" maxlength="40"></div>
         <div><label for="ePhone">Mobile number</label><input id="ePhone" maxlength="20" inputmode="tel" required></div>
@@ -294,6 +315,7 @@ tbody tr.click{cursor:pointer}
     <div class="row2">
       <div><label for="aTrade">Trade</label><select id="aTrade"></select></div>
       <div><label for="aBatch">Batch</label><input id="aBatch" maxlength="40" placeholder="e.g. CNC-2026-Nov"></div>
+      <div><label for="aEnroll">Enrolled (month)</label><input id="aEnroll" type="month"></div>
       <div><label for="aPhone">Mobile number</label><input id="aPhone" maxlength="20" inputmode="tel" required placeholder="10-digit number"></div>
       <div><label for="aExp">Access ends on (optional)</label><input id="aExp" type="date"></div>
     </div>
@@ -310,6 +332,7 @@ tbody tr.click{cursor:pointer}
     <div class="row2">
       <div><label for="bTrade">Trade</label><select id="bTrade"></select></div>
       <div><label for="bBatch">Batch</label><input id="bBatch" required maxlength="40" placeholder="e.g. NUR-2026-Nov"></div>
+      <div><label for="bEnroll">Enrolled (month)</label><input id="bEnroll" type="month"></div>
     </div>
     <label for="bExp">Access ends on (optional)</label><input id="bExp" type="date">
     <label for="bNames">Students</label><textarea id="bNames" required placeholder="Asha Patel, 9825011111&#10;Ravi Shah, 9909022222"></textarea>
@@ -337,11 +360,14 @@ tbody tr.click{cursor:pointer}
 <div class="dlgshade" id="signupDlg" hidden>
   <form class="dlg" id="signupForm" role="dialog" aria-modal="true" aria-labelledby="signupT">
     <h2 id="signupT">Make a sign-up code</h2>
-    <p class="muted" style="margin:0">Students who sign up with it are put in this batch and trade. You can change both for any student later.</p>
+    <p class="muted" style="margin:0">A Student code asks for enrollment month and year and one trade; a Visitor code asks only name and mobile number, and visitors see every course. Those who join are put in this batch; you can change it for anyone later.</p>
     <div class="row2">
-      <div><label for="sLabel">Name of the code</label><input id="sLabel" required maxlength="40" value="Everyone"></div>
+      <div><label for="sCat">For</label>
+        <select id="sCat"><option value="student">Students</option><option value="visitor">Visitors</option></select>
+      </div>
+      <div><label for="sLabel">Name of the code</label><input id="sLabel" required maxlength="40" value="Students"></div>
       <div><label for="sBatch">Batch for those who join</label><input id="sBatch" required maxlength="40" value="Open sign-up"></div>
-      <div><label for="sTrade">Trade</label><select id="sTrade"></select></div>
+      <div><label for="sLimit">AI marks per day, each</label><input id="sLimit" type="number" min="0" max="2000" value="150" required></div>
       <div><label for="sExp">Stops working after (optional)</label><input id="sExp" type="date"></div>
     </div>
     <div class="btns"><button type="button" id="signupCancel">Cancel</button><button class="pri" type="submit">Make code</button></div>
@@ -380,6 +406,45 @@ tbody tr.click{cursor:pointer}
       <th class="num">Quiz avg</th><th class="num">Interview answers</th><th class="num">Interview avg</th><th class="num">Improving</th>
     </tr></thead><tbody id="repRows"></tbody></table></div>
     <div class="btns"><button class="pri" id="repDone">Close</button></div>
+  </div>
+</div>
+
+<!-- Chapter marks: which students, which chapters, which columns, as CSV -->
+<div class="dlgshade" id="marksDlg" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="marksT" style="width:min(900px,100%)">
+    <h2 id="marksT">Chapter marks</h2>
+    <p class="muted" style="margin:0;font-size:13.5px" id="marksLead"></p>
+
+    <div class="row2">
+      <div><label for="mTrade">Chapters of</label><select id="mTrade"></select></div>
+      <div class="radios"><label style="margin-top:0">Layout</label>
+        <label><input type="radio" name="mLayout" value="wide" checked> One row per student, a column per chapter</label>
+        <label><input type="radio" name="mLayout" value="long"> One row per student per chapter</label>
+      </div>
+    </div>
+
+    <fieldset><legend>Rows</legend>
+      <div class="checks">
+        <label><input type="checkbox" id="mEmpty" checked> Include students with no chapter done</label>
+      </div>
+    </fieldset>
+
+    <fieldset><legend>Student columns</legend>
+      <div class="checks" id="mStuCols"></div>
+    </fieldset>
+
+    <fieldset><legend>Marks for each chapter</legend>
+      <div class="checks" id="mMarkCols"></div>
+    </fieldset>
+
+    <fieldset><legend>Chapters <button type="button" class="link" id="mAll">all</button><button type="button" class="link" id="mNone">none</button></legend>
+      <div class="checks ch" id="mChapters"><p class="muted">Loading…</p></div>
+    </fieldset>
+
+    <h3 style="font-size:14px;margin:14px 0 6px">Preview <span class="muted" style="font-weight:500" id="marksCount"></span></h3>
+    <div class="tablewrap" style="max-height:260px;overflow:auto"><table><thead id="marksHead"></thead><tbody id="marksRows"></tbody></table></div>
+    <p class="msg err" id="marksMsg" hidden></p>
+    <div class="btns"><button id="marksDone">Close</button><button class="pri" id="marksCsv">Download CSV</button></div>
   </div>
 </div>
 

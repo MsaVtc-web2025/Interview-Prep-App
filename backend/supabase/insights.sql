@@ -17,13 +17,13 @@ grant usage on schema public to report_reader;
 
 -- Students without their codes or phone numbers
 create or replace view public.report_students with (security_invoker = true) as
-select id, name, trade, batch, active, expires_on, created_at, last_seen_at
+select id, name, trade, batch, active, expires_on, created_at, last_seen_at, category, enroll_month
 from public.students;
 
 revoke all on public.report_students from anon;
 grant select on public.report_students to authenticated;
 
-grant select (id, name, trade, batch, active, expires_on, created_at, last_seen_at) on public.students to report_reader;
+grant select (id, name, trade, batch, active, expires_on, created_at, last_seen_at, category, enroll_month) on public.students to report_reader;
 grant select on public.quiz_attempts, public.interview_answers,
                 public.report_students, public.chapter_progress, public.interview_progress to report_reader;
 

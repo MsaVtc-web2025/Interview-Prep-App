@@ -6,12 +6,17 @@
  * carry that token, and it stops working the moment the institute turns the
  * student off, deletes them, or changes their code.
  *
- *   /access    {code, device, first, last, mobile} -> {token, student}
+ *   /access    {code, device, first, last, mobile, category, enroll, trade} -> {token, student}
  *
  * The code is either a student's own code, or a sign-up code shared by many
  * (signup_codes): then the student is found by mobile number + first name,
  * or a record of their own is made for them, so results never mix.
+ * category is "student" or "visitor", and must match the sign-up code's: the
+ * institute gives each kind its own code. A student also gives the month
+ * they enrolled ("2026-07") and their one trade; a visitor gives neither.
  *   /me        (token)                -> {student}           is this phone still allowed?
+ *   /details   (token) {enroll, trade} -> {student}          a student who joined before
+ *              enrollment was asked gives it once (student.needs is true until then)
  *   /progress  (token) {quiz, interview} -> {ok}             scores into Supabase
  *
  * All of it is off until SUPABASE_URL, SUPABASE_SERVICE_KEY and ACCESS_SECRET
@@ -20,7 +25,7 @@
  * No answer text arrives here and none is stored.
  */
 
-const FIELDS = "id,name,trade,batch,active,expires_on,code_changed_at,daily_ai_limit";
+const FIELDS = "id,name,trade,batch,active,expires_on,code_changed_at,daily_ai_limit,category,enroll_month";
 const CACHE_MS = 60000;          // a code change reaches running phones within a minute
 const TOKEN_MAX_MS = 180 * 86400000;   // a phone re-enters its code twice a year
 const MAX_ROWS = 100;            // per /progress call, of each kind
@@ -53,6 +58,22 @@ export function cleanDetails(b) {
   if (!last) return { error: "need_last" };
   if (!/^[6-9]\d{9}$/.test(mobile)) return { error: "bad_mobile" };
   return { first, last, mobile };
+}
+
+/* Student or visitor, and what a student adds: the month they enrolled
+   ("2026-07", this year or up to ten back, never a month to come) and their
+   one trade (a course id the app has, such as "cnc"). Returns the cleaned
+   values, or the field that is wrong. A visitor's enroll and trade are
+   ignored: they see every course. */
+export function cleanSignup(b) {
+  const category = b.category === "visitor" ? "visitor" : "student";
+  if (category === "visitor") return { category, enroll: "", trade: "" };
+  const m = String(b.enroll || "").match(/^(\d{4})-(\d{2})$/);
+  const now = istToday().slice(0, 7);
+  if (!m || +m[2] < 1 || +m[2] > 12 || +m[1] < +now.slice(0, 4) - 10 || m[0] > now) return { error: "need_enroll" };
+  const trade = String(b.trade || "").trim().toLowerCase();
+  if (!/^[a-z][a-z0-9_-]{1,23}$/.test(trade) || trade === "interview") return { error: "need_trade" };
+  return { category, enroll: m[0], trade };
 }
 
 /* ---- Supabase (PostgREST) -------------------------------------------- */
@@ -161,8 +182,18 @@ function refusal(st) {
   return "";
 }
 
+/* A student who joined before enrollment was asked: the app asks for it once */
+function needsDetails(st) {
+  return (st.category || "student") === "student" && (!st.enroll_month || !st.trade);
+}
+
 function publicStudent(st) {
-  return { id: st.id, name: st.name, trade: st.trade, batch: st.batch };
+  return {
+    id: st.id, name: st.name, trade: st.trade, batch: st.batch,
+    category: st.category || "student",
+    enroll: st.enroll_month ? String(st.enroll_month).slice(0, 7) : "",
+    needs: needsDetails(st)
+  };
 }
 
 /* The chapters the student's batch has been given (admin.html -> Assign a
@@ -259,28 +290,32 @@ function personalCode() {
   return Array.from(a, n => ALPHABET[n % ALPHABET.length]).join("");
 }
 
-/* The student who signed up before with this mobile number and first name.
+/* The student who signed up before with this mobile number and first name,
+   as the same kind of user (a visitor who later enrols is a new record).
    The number may be in `mobile` (typed at sign-in) or only in `phone` (a
    student the institute added who has not signed in yet) - either is the
    same person, not a second record. */
-async function findStudent(env, me) {
-  const found = await rows(await sb(env, "students?or=(mobile.eq." + me.mobile + ",phone.eq." + me.mobile + ")&select=" + FIELDS + ",first_name"));
+async function findStudent(env, me, category) {
+  const found = await rows(await sb(env, "students?or=(mobile.eq." + me.mobile + ",phone.eq." + me.mobile + ")" +
+    "&category=eq." + category + "&select=" + FIELDS + ",first_name"));
   const first = me.first.toLowerCase();
   return found.filter(st => String(st.first_name || String(st.name || "").split(" ")[0]).toLowerCase() === first)[0] || null;
 }
 
 /* The student behind a sign-up code: the one found above, or a new record */
-async function joinWithSignupCode(env, sc, me) {
-  const same = await findStudent(env, me);
+async function joinWithSignupCode(env, sc, me, su) {
+  const same = await findStudent(env, me, su.category);
   if (same) return same;
 
   for (let i = 0; i < 5; i++) {                  // a clash with an existing code is retried
     const res = await sb(env, "students?select=" + FIELDS, {
       method: "POST", headers: { Prefer: "return=representation" },
       body: JSON.stringify({
-        name: me.first + " " + me.last, trade: sc.trade, batch: sc.batch, phone: me.mobile,
+        name: me.first + " " + me.last, trade: su.trade || sc.trade, batch: sc.batch, phone: me.mobile,
         code: personalCode(), first_name: me.first, last_name: me.last, mobile: me.mobile,
-        details_at: new Date().toISOString(), signup_code_id: sc.id
+        details_at: new Date().toISOString(), signup_code_id: sc.id,
+        category: su.category, enroll_month: su.enroll ? su.enroll + "-01" : null,
+        daily_ai_limit: sc.daily_ai_limit == null ? 150 : sc.daily_ai_limit
       })
     });
     if (res.status === 409) continue;
@@ -350,7 +385,7 @@ async function insert(env, table, list) {
   return list.length;
 }
 
-/* ---- The three routes ------------------------------------------------ */
+/* ---- The four routes ------------------------------------------------ */
 
 export async function studentRoute(path, request, env, ctx, head, json) {
   if (!accessOn(env)) return json({ error: "access_off" }, 404, head);
@@ -373,40 +408,49 @@ export async function studentRoute(path, request, env, ctx, head, json) {
     if (throttled(ip)) return json({ error: "too_many_tries" }, 429, head);
     const me = cleanDetails(body);
     if (me.error) return json({ error: me.error }, 400, head);
+    const su = cleanSignup(body);
+    if (su.error) return json({ error: su.error }, 400, head);
     if (!/^[A-Z0-9]{6,16}$/.test(code) || device.length < 8) { missed(ip); return json({ error: "bad_code" }, 401, head); }
 
     let st;
     try {
       st = (await rows(await sb(env, "students?code=eq." + code + "&select=" + FIELDS)))[0] || null;
       if (!st) {
-        const sc = (await rows(await sb(env, "signup_codes?code=eq." + code + "&select=id,trade,batch,active,expires_on")))[0];
+        const sc = (await rows(await sb(env, "signup_codes?code=eq." + code + "&select=id,trade,batch,active,expires_on,category,daily_ai_limit")))[0];
+        // The Student code typed as a visitor, or the other way round
+        if (sc && (sc.category || "student") !== su.category) return json({ error: "wrong_category" }, 401, head);
         if (sc) {
           /* A switched-off or expired sign-up code stops new sign-ups only:
              a student who already joined with it (new phone, cleared app)
              still gets back in - they were never shown a code of their own. */
           const off = !sc.active ? "inactive" : sc.expires_on && sc.expires_on < istToday() ? "expired" : "";
           if (off) {
-            st = await findStudent(env, me);
+            st = await findStudent(env, me, su.category);
             if (!st) return json({ error: off }, 401, head);
-          } else st = await joinWithSignupCode(env, sc, me);
+          } else st = await joinWithSignupCode(env, sc, me, su);
         }
       }
     }
     catch (e) { return json({ error: "access_unavailable" }, 503, head); }
     const why = refusal(st);
     if (why) { if (why === "bad_code") missed(ip); return json({ error: why }, 401, head); }
+    if ((st.category || "student") !== su.category) return json({ error: "wrong_category" }, 401, head);
 
-    // What the student typed is kept next to the name the institute entered
+    // What the student typed is kept next to the name the institute entered;
+    // a student's enrollment month and trade are theirs to give at sign-in
+    const patch = { first_name: me.first, last_name: me.last, mobile: me.mobile, details_at: new Date().toISOString() };
+    if (su.category === "student") { patch.enroll_month = su.enroll + "-01"; patch.trade = su.trade; }
     try {
       const res = await sb(env, "students?id=eq." + st.id, {
         method: "PATCH", headers: { Prefer: "return=minimal" },
-        body: JSON.stringify({ first_name: me.first, last_name: me.last, mobile: me.mobile, details_at: new Date().toISOString() })
+        body: JSON.stringify(patch)
       });
       if (!res.ok) throw new Error("supabase_" + res.status);
     } catch (e) {
       return json({ error: "access_unavailable" }, 503, head);
     }
 
+    if (patch.trade) st = Object.assign({}, st, { trade: patch.trade, enroll_month: patch.enroll_month });
     cache.set(st.id, { at: Date.now(), st: st });
     later(touch(env, st, device, ua));
     const out = publicStudent(st);
@@ -416,6 +460,24 @@ export async function studentRoute(path, request, env, ctx, head, json) {
 
   const who = await requireStudent(request, env);
   if (!who.ok) return json({ error: who.error }, who.status, head);
+
+  if (path.endsWith("/details")) {
+    if ((who.student.category || "student") !== "student") return json({ error: "wrong_category" }, 400, head);
+    const su = cleanSignup(Object.assign({}, body, { category: "student" }));
+    if (su.error) return json({ error: su.error }, 400, head);
+    const patch = { enroll_month: su.enroll + "-01", trade: su.trade };
+    try {
+      const res = await sb(env, "students?id=eq." + who.student.id, {
+        method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(patch)
+      });
+      if (!res.ok) throw new Error("supabase_" + res.status);
+    } catch (e) {
+      return json({ error: "access_unavailable" }, 503, head);
+    }
+    const st = Object.assign({}, who.student, patch);
+    cache.set(st.id, { at: Date.now(), st: st });
+    return json({ student: publicStudent(st), assignments: await assignmentsFor(env, st) }, 200, head);
+  }
 
   if (path.endsWith("/me")) {
     later(touch(env, who.student, who.device, ua));
