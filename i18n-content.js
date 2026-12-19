@@ -66,6 +66,7 @@ const CAT_I18N = {
   "ડેટા સંભાળ":                        { en: "Data care",                   hi: "डेटा की देखभाल" },
   "તકનીકી સમજ":                       { en: "Technical understanding",     hi: "तकनीकी समझ" },
   "તૈયારી":                            { en: "Preparation",                 hi: "तैयारी" },
+  "ત્વચા સંભાળ":                        { en: "Skin care",                   hi: "Skin Care",    gu: "Skin Care" },
   "દર્દી સંભાળ":                       { en: "Patient care",                hi: "Patient की देखभाल", gu: "Patient સંભાળ" },
   "દવા આપવી":                         { en: "Giving medication",           hi: "दवा देना" },
   "નૈતિકતા":                          { en: "Ethics",                      hi: "नैतिकता" },
@@ -85,6 +86,7 @@ const CAT_I18N = {
   "રેઝ્યુમે / સ્વ-માહિતી":              { en: "Resume / about you",          hi: "रिज़्यूमे / स्व-जानकारी" },
   "વાયરિંગ":                           { en: "Wiring",                      hi: "वायरिंग" },
   "વેલ્ડિંગ પ્રકાર":                    { en: "Types of welding",            hi: "वेल्डिंग के प्रकार" },
+  "વૅક્સિંગ અને થ્રેડિંગ":               { en: "Waxing and threading",        hi: "Waxing और Threading", gu: "Waxing અને Threading" },
   "વ્યક્તિગત પરિચય / વતન":            { en: "About you / hometown",        hi: "व्यक्तिगत परिचय / गृहनगर" },
   "શિક્ષણ અને લાયકાત":                 { en: "Education and qualifications", hi: "शिक्षा और योग्यता" },
   "શિફ્ટ અને ટીમ":                     { en: "Shifts and teamwork",         hi: "शिफ़्ट और टीम" },
@@ -102,6 +104,14 @@ const CAT_I18N = {
 
 /* Labels for the mandatory safety points (must) */
 const MUST_I18N = {
+  "Cut, Infection કે Fungus તપાસવા":
+    { en: "Check for cuts, infection or fungus", hi: "Cut, Infection या Fungus जाँचना" },
+  "Reaction હોય તો Service ન કરવી":
+    { en: "Do not do the service if there is a reaction", hi: "Reaction हो तो Service न करना" },
+  "Service તરત બંધ કરવી":
+    { en: "Stop the service at once", hi: "Service तुरंत रोकना" },
+  "Wax નું Temperature તપાસવું":
+    { en: "Test the wax temperature (on the wrist)", hi: "Wax का Temperature (कलाई पर) जाँचना" },
   "ઇમરજન્સી સ્ટોપ બટન તપાસવું":
     { en: "Check the emergency stop button", hi: "इमरजेंसी स्टॉप बटन जाँचना" },
   "એકથી વધુ જગ્યાએ કોપી રાખવી":

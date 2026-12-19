@@ -540,6 +540,7 @@ STRINGS.hi = {
   "ex.electrician": "पहले मैं मेन सप्लाई बंद करता हूँ और tester से जाँचता हूँ।",
   "ex.cnc": "पहले मैं मशीन का पावर बंद करता हूँ।",
   "ex.computer": "Operating System वह software है जो computer चलाता है।",
+  "ex.beauty": "पहले Allergy जाँचने के लिए Patch Test किया जाता है।",
   "ex.interview": "मैंने इस साल ITI कोर्स पूरा किया है।",
   "adv.communicationFill": "अगली बार जवाब थोड़ा लंबा करें — कम से कम तीन पूरे वाक्य बोलें और «um», «matlab» जैसे शब्द टालें।",
   "note.speechGrammar.midFill": "व्याकरण ठीक है। भरती के शब्द कम करें।",

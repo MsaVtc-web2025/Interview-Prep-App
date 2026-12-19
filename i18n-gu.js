@@ -540,6 +540,7 @@ STRINGS.gu = {
   "ex.electrician": "પહેલાં હું મેઇન સપ્લાય બંધ કરું છું અને tester થી તપાસું છું.",
   "ex.cnc": "પહેલાં હું મશીનનો પાવર બંધ કરું છું.",
   "ex.computer": "Operating System એ software છે જે computer ચલાવે છે.",
+  "ex.beauty": "પહેલાં Allergy તપાસવા માટે Patch Test કરું છું.",
   "ex.interview": "મેં આ વર્ષે ITI કોર્સ પૂરો કર્યો છે.",
   "adv.communicationFill": "આગલી વખતે જવાબ થોડો લાંબો કરો — ઓછામાં ઓછાં ત્રણ પૂરાં વાક્યો બોલો અને «um», «matlab» જેવા શબ્દો ટાળો.",
   "note.speechGrammar.midFill": "વ્યાકરણ ઠીક છે. ભરતીના શબ્દો ઓછા કરો.",

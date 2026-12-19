@@ -561,6 +561,7 @@ en: {
   "ex.electrician": "First I switch off the main supply and check it with a tester.",
   "ex.cnc": "First I switch off the power to the machine.",
   "ex.computer": "An operating system is the software that runs the computer.",
+  "ex.beauty": "First I do a patch test to check for any allergy.",
   "ex.interview": "I have completed my ITI course this year.",
   "adv.communicationFill": "Next time make your answer a little longer — speak at least three full sentences and avoid words like “um” and “basically”.",
   "note.speechGrammar.midFill": "Your grammar is fine. Cut down the filler words.",
