@@ -1673,8 +1673,9 @@ body.rsopen{overflow:hidden}
       </div>
       <p class="why" id="consentChange"></p>
       <div class="stack" style="margin-top:18px">
-        <button class="act" id="btnConsentYes" data-i18n="consent.yes">Continue with AI marking</button>
-        <button class="act ghost" id="btnConsentNo" data-i18n="consent.no">Practise on this phone only</button>
+        <!-- One button: AI marking on, the default. Turning it off is in
+             Profile, as the line above says (consent.change). -->
+        <button class="act" id="btnConsentYes" data-i18n="btn.continue">Continue</button>
       </div>
       <p class="why" style="text-align:center;margin-top:22px">MSA-VTC · Muniseva Ashram Vocational Training Centre</p>
     </div>
@@ -1715,7 +1716,7 @@ body.rsopen{overflow:hidden}
 <!-- ============ Home - progress analysis (first tab) ============ -->
 <div id="scStats" hidden>
   <div class="bar">
-    <div class="logo sm"><img src="./logo.png" alt=""></div>
+    <div class="logo sm"><img src="./logo-home.png" alt=""></div>
     <h1 data-i18n="app.name">Interview Prep</h1>
     <button class="ib bell" data-bell data-i18n-aria="note.title" aria-label="Notifications">
       <svg class="svi" aria-hidden="true"><use href="#i-bell"/></svg>

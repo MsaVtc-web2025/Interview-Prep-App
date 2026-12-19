@@ -636,7 +636,6 @@ function giveConsent(ai) {
 }
 
 $("btnConsentYes").addEventListener("click", () => { Speech.prime(); giveConsent(true); });
-$("btnConsentNo").addEventListener("click", () => { Speech.prime(); giveConsent(false); });
 
 /* ---------------- First-run screen (name) ---------------- */
 

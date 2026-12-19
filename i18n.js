@@ -599,11 +599,9 @@ en: {
   "consent.p2": "Your scores, and nothing else, go to MSA-VTC so your instructor can see your progress. Your answers and your voice never go to the institute.",
   "consent.p3": "With no internet, or with AI marking turned off, nothing leaves this phone. The phone itself writes down what you say and marks the key words.",
   "consent.change": "You can change this at any time in \u201c{profile}\u201d \u2192 \u201c{ai}\u201d.",
-  "consent.yes": "Continue with AI marking",
   "consent.aiT": "Where AI marking is used",
   "consent.aiIv": "Your answers are marked by AI, when AI marking is on and the phone is online.",
   "consent.aiCh": "Your answers are checked against the stored answers from your course book. No AI is used.",
-  "consent.no": "Practise on this phone only"
 }
 };
 
