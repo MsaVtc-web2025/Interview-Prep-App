@@ -28,6 +28,12 @@ student, and for how long, is in [`docs/DATA-RETENTION.md`](docs/DATA-RETENTION.
 After that the app opens from its own icon, with or without internet. Only the
 first opening needs internet.
 
+Or install the **Android app** (`Interview Prep.apk`, shared by WhatsApp or
+Drive): open the file, allow installing from WhatsApp or Files when Android
+asks, then **Install**. It is the same app with the same saved progress, opened
+by Chrome without an address bar. A phone with both shows two icons; either can
+be removed. How the APK is built is in [`twa/README.md`](twa/README.md).
+
 ### The first time it opens
 
 1. **Language**: English, ગુજરાતી or हिन्दी. It changes the whole interface,
@@ -263,6 +269,7 @@ works offline. A launch parses about 0.9 MB of script instead of 3.1 MB.
 | `chapters-*.js`, `mcq-*.js` | Book questions and their multiple-choice distractors (CNC, Nursing) |
 | `sw.js` | Offline cache; its file list and cache name are written by `tools/build.js` |
 | `admin.html`, `admin.js` | The instructors' page |
+| `twa/` | The Android app (Trusted Web Activity): its Bubblewrap config and README |
 | `backend/worker/` | The Cloudflare Worker and its README |
 | `backend/supabase/` | `schema.sql`, optional `insights.sql` for Looker Studio, and the README |
 | `tools/build.js`, `tools/test.js` | The build and the checks (see above) |

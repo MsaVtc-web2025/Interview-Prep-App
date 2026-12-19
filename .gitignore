@@ -7,3 +7,14 @@ Thumbs.db
 
 # local Worker secrets for wrangler dev - never commit
 .dev.vars*
+
+# Android app (twa/): the signing key lives outside the repo; build outputs are not kept
+*.keystore
+*.jks
+*.apk
+*.aab
+*.idsig
+twa/.gradle/
+twa/build/
+twa/app/build/
+twa/local.properties
