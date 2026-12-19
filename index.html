@@ -953,7 +953,8 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
 /* ---------- Please wait (app.js showLoader) ----------
    Covers the screen while something the next step needs is still coming in:
    the 3D interviewer and the phone's voices before the first question is
-   asked, a course book, a language, the access-code check. */
+   asked, a course book, a language, the access-code check. It comes up the
+   moment the option is tapped. */
 .loader{
   position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;
   align-items:center;justify-content:center;gap:22px;padding:32px;text-align:center;
@@ -966,13 +967,18 @@ body.tabs .toast{bottom:calc(102px + env(safe-area-inset-bottom))}
 .ldspin::before,.ldspin::after{content:"";position:absolute;inset:0;border-radius:50%}
 .ldspin::before{border:6px solid var(--soft)}
 .ldspin::after{border:6px solid transparent;border-top-color:var(--accent);border-right-color:var(--accent);
-  animation:ldturn .9s linear infinite}
+  animation:ldturn .9s linear infinite;will-change:transform}
 .ldspin i{position:absolute;inset:22px;border-radius:50%;background:var(--grad);
-  animation:breathe 1.4s ease-in-out infinite}
+  animation:breathe 1.4s ease-in-out infinite;will-change:transform}
 .ldmsg{margin:0;max-width:320px;font-size:17px;font-weight:650;line-height:1.45;color:var(--ink)}
 .lddots{display:flex;gap:7px;justify-content:center}
 .lddots i{width:8px;height:8px;border-radius:50%;background:var(--accent);opacity:.3;
-  animation:blip 1.2s ease-in-out infinite}
+  animation:blip 1.2s ease-in-out infinite;will-change:opacity}
+/* The spinner and dots move only transform and opacity, each on a layer of its
+   own (will-change), so the phone's graphics side keeps them going even while
+   the page itself is busy - unpacking the 3D interviewer the first time can
+   hold it for a second or more on a cheap phone, and a stopped spinner reads
+   as a frozen app. */
 .lddots i:nth-child(2){animation-delay:.2s} .lddots i:nth-child(3){animation-delay:.4s}
 @keyframes ldturn{to{transform:rotate(360deg)}}
 /* Reduced motion: the spinner still has to say "working", so it turns slowly
@@ -2236,6 +2242,7 @@ body.rsopen{overflow:hidden}
 <script src="./bank-nursing.js"></script>
 <script src="./bank-welding.js"></script>
 <script src="./bank-fitter.js"></script>
+<script src="./bank-beauty.js"></script>
 <script src="./scoring.js"></script>
 <script src="./stats.js"></script>
 <script src="./streak.js"></script>

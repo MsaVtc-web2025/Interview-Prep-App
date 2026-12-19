@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Record test answers - MSA-VTC Interview Prep</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;color:#1c2333}
+  h1{font-size:20px} p{line-height:1.5;color:#4a5570}
+  label{display:block;font-weight:600;margin:14px 0 6px}
+  input,textarea{width:100%;box-sizing:border-box;font:inherit;padding:9px;border:1px solid #c5cddd;border-radius:8px}
+  textarea{min-height:70px}
+  button{font:inherit;font-weight:600;padding:12px 18px;border-radius:10px;border:0;margin:14px 8px 0 0;cursor:pointer}
+  #rec{background:#d93b30;color:#fff} #rec.on{background:#7a1d16}
+  #save{background:#2f56d4;color:#fff} button:disabled{opacity:.45;cursor:default}
+  #status{margin-top:12px;font-weight:600} li{margin:6px 0}
+</style>
+</head>
+<body>
+<h1>Record test answers for the Gemma audio test</h1>
+<p>Each recording is saved as a 16 kHz mono WAV, exactly what the app sends,
+   plus a .txt file with what you meant to say, so the transcript can be
+   scored word by word. Both go to your Downloads folder. Nothing is uploaded.</p>
+
+<label for="name">Name of this sample (no spaces)</label>
+<input id="name" value="gu-01">
+
+<label for="said">What you will say, written in Gujarati (English trade words in English)</label>
+<textarea id="said" placeholder="વેલ્ડિંગ કરતા પહેલા હું helmet અને gloves પહેરું છું..."></textarea>
+
+<button id="rec">● Record</button>
+<button id="save" disabled>Save WAV + text</button>
+<div id="status"></div>
+<audio id="play" controls hidden style="width:100%;margin-top:12px"></audio>
+<ul id="done"></ul>
+
+<script>
+"use strict";
+const RATE = 16000;
+let rec = null, chunks = [], wavBlob = null, stream = null;
+const $ = id => document.getElementById(id);
+
+function downsample(data, from, to) {
+  if (to >= from) return data;
+  const ratio = from / to, out = new Float32Array(Math.floor(data.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    const s = Math.floor(i * ratio), e = Math.min(data.length, Math.floor((i + 1) * ratio));
+    let sum = 0, n = 0;
+    for (let j = s; j < e; j++) { sum += data[j]; n++; }
+    out[i] = n ? sum / n : 0;
+  }
+  return out;
+}
+
+function toWav(samples, rate) {
+  const bytes = samples.length * 2, buf = new ArrayBuffer(44 + bytes), v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + bytes, true); str(8, "WAVE"); str(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, bytes, true);
+  for (let i = 0, o = 44; i < samples.length; i++, o += 2) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    v.setInt16(o, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
+
+$("rec").onclick = async () => {
+  if (rec && rec.state === "recording") { rec.stop(); return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch (e) { $("status").textContent = "No microphone: " + e.message; return; }
+  chunks = []; wavBlob = null; $("save").disabled = true; $("play").hidden = true;
+  rec = new MediaRecorder(stream);
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop());
+    $("rec").classList.remove("on"); $("rec").textContent = "● Record again";
+    const ctx = new AudioContext();
+    const audio = await ctx.decodeAudioData(await new Blob(chunks).arrayBuffer());
+    wavBlob = toWav(downsample(audio.getChannelData(0), audio.sampleRate, RATE), RATE);
+    $("play").src = URL.createObjectURL(wavBlob); $("play").hidden = false;
+    $("status").textContent = "Recorded " + audio.duration.toFixed(1) + " s. Listen, then save.";
+    $("save").disabled = false;
+  };
+  rec.start();
+  $("rec").classList.add("on"); $("rec").textContent = "■ Stop";
+  $("status").textContent = "Recording… speak now";
+};
+
+function download(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+$("save").onclick = () => {
+  const name = ($("name").value || "sample").trim().replace(/[^\w.-]+/g, "-");
+  download(wavBlob, name + ".wav");
+  download(new Blob([$("said").value.trim() + "\n"], { type: "text/plain;charset=utf-8" }), name + ".txt");
+  const li = document.createElement("li"); li.textContent = name + ".wav + " + name + ".txt"; $("done").appendChild(li);
+  const m = name.match(/^(.*?)(\d+)$/);
+  if (m) $("name").value = m[1] + String(+m[2] + 1).padStart(m[2].length, "0");
+  $("said").value = ""; $("save").disabled = true;
+  $("status").textContent = "Saved to Downloads. Next sample: " + $("name").value;
+};
+</script>
+</body>
+</html>

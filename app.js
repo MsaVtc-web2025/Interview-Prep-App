@@ -569,42 +569,57 @@ function toast(msg) {
 /* ---------------- Please wait ----------------
 
    A cover over the screen (#loader) while the next step waits on something
-   still coming in. showLoader(key, delay) puts it up with that i18n text
-   and returns a token. With a delay it only comes up if we are still waiting
-   then: from the phone's cache a book or a language takes a blink, and a
-   flash of "please wait" for that is only noise.
+   still coming in. showLoader(key) puts it up with that i18n text the
+   moment the option is tapped, and returns a token. Once up it stays at
+   least LOADER_MIN_MS, so a wait that turns out to be a blink (a book or a
+   language from the phone's cache) shows a short, steady "please wait"
+   rather than a flicker.
 
    The token is also the wait's ticket: a newer showLoader, a hideLoader, or
    the phone's back button (popstate, below) makes it stale, and loaderLive()
    tells the waiting code that nobody is waiting for it any more. */
-let loaderTok = 0, loaderUpTimer = null, loaderOffTimer = null;
+let loaderTok = 0, loaderDownTimer = null, loaderOffTimer = null, loaderAt = 0;
+const LOADER_MIN_MS = 350;
 
-function showLoader(key, delay) {
+function showLoader(key) {
   const tok = ++loaderTok;
-  clearTimeout(loaderUpTimer);
-  const up = () => {
-    if (tok !== loaderTok) return;
-    clearTimeout(loaderOffTimer);
-    const el = $("loader");
-    $("loaderMsg").textContent = t(key);
-    el.setAttribute("aria-busy", "true");
-    el.hidden = false;
-    requestAnimationFrame(() => { if (tok === loaderTok) el.classList.add("on"); });
-  };
-  if (delay) loaderUpTimer = setTimeout(up, delay); else up();
+  clearTimeout(loaderDownTimer);
+  clearTimeout(loaderOffTimer);
+  const el = $("loader");
+  $("loaderMsg").textContent = t(key);
+  el.setAttribute("aria-busy", "true");
+  if (el.hidden || !el.classList.contains("on")) loaderAt = performance.now();
+  el.hidden = false;
+  el.classList.add("on");          // straight on: no fade-in to wait through
   return tok;
 }
 
-/* With a token, only that wait's cover comes down - not a newer one */
+/* With a token, only that wait's cover comes down - not a newer one. The
+   wait itself is over at once (loaderLive turns false); only the cover
+   lingers to its minimum time on screen. */
 function hideLoader(tok) {
   if (tok !== undefined && tok !== loaderTok) return;
-  loaderTok++;
-  clearTimeout(loaderUpTimer);
+  const mine = ++loaderTok;
+  clearTimeout(loaderDownTimer);
   const el = $("loader");
-  el.classList.remove("on");
   el.setAttribute("aria-busy", "false");
-  clearTimeout(loaderOffTimer);
-  loaderOffTimer = setTimeout(() => { el.hidden = true; }, 220);
+  const down = () => {
+    if (mine !== loaderTok) return;          // a new wait put it up again
+    el.classList.remove("on");
+    clearTimeout(loaderOffTimer);
+    loaderOffTimer = setTimeout(() => { if (mine === loaderTok) el.hidden = true; }, 220);
+  };
+  const left = LOADER_MIN_MS - (performance.now() - loaderAt);
+  if (left > 0) loaderDownTimer = setTimeout(down, left); else down();
+}
+
+/* Put the cover up, let the phone draw it, then do the work - so the tap
+   answers at once even when the work holds the page for a moment */
+function withLoader(key, work) {
+  const tok = showLoader(key);
+  // Never longer than a blink, even where frames come slowly
+  Promise.race([nextFrame(), wait(120)]).then(() => { if (loaderLive(tok)) work(tok); });
+  return tok;
 }
 
 function loaderLive(tok) { return tok === loaderTok; }
@@ -721,7 +736,7 @@ function startInterview() {
   Speech.prime();                 // the tap that must precede the first speak()
   bucket(course.id).round = newRound(course);
   save();
-  openRun();
+  withLoader("load.interview", () => openRun());
 }
 
 /* "Continue your interview" - the round already under way */
@@ -729,7 +744,7 @@ function resumeInterview() {
   if (!course) { show("practice"); return; }
   Speech.prime();
   if (!openRound(course)) bucket(course.id).round = newRound(course);
-  openRun();
+  withLoader("load.interview", () => openRun());
 }
 
 /* A chapter of the book, from the chapter list or "Try again" on the report
@@ -792,19 +807,21 @@ function startChapterQuiz(cid, chId) {
   // an assignment - so this is where a used-up chapter is turned away
   if (Quiz.triesLeft(cid, chId) <= 0) { toast(t("quiz.noTries", { n: Quiz.MAX_TRIES })); return; }
   Speech.prime();                 // a user tap - TTS has to be woken right here
-  // Up at once: openRun keeps it up until the interviewer is ready
-  const tok = showLoader("load.quiz");
-  const go = () => {
-    if (!loaderLive(tok)) return;                     // back was pressed meanwhile
-    if (!Quiz.begin(cid, chId)) { hideLoader(tok); return; }
-    course = c;
-    openRun();
-  };
-  if (getChapters(cid).length) go();
-  else needContent(cid).then(go, () => {
-    if (!loaderLive(tok)) return;
-    hideLoader(tok);
-    toast(t("quiz.loadFail"));
+  // Up at once and drawn before the work starts: openRun keeps it up until
+  // the interviewer is ready
+  withLoader("load.quiz", tok => {
+    const go = () => {
+      if (!loaderLive(tok)) return;                   // back was pressed meanwhile
+      if (!Quiz.begin(cid, chId)) { hideLoader(tok); return; }
+      course = c;
+      openRun();
+    };
+    if (getChapters(cid).length) go();
+    else needContent(cid).then(go, () => {
+      if (!loaderLive(tok)) return;
+      hideLoader(tok);
+      toast(t("quiz.loadFail"));
+    });
   });
 }
 
@@ -1974,7 +1991,7 @@ function saveAccDetails() {
   if (b.disabled) return;
   $("accMsg").hidden = true;
   b.disabled = true;
-  const tok = showLoader("load.code", 300);
+  const tok = showLoader("load.code");
   Access.saveDetails(accForm()).then(r => {
     hideLoader(tok);
     b.disabled = false;
@@ -2023,7 +2040,7 @@ function submitAccess() {
   b.textContent = t("acc.checking");
   $("accMsg").hidden = true;
   const details = accForm();
-  const tok = showLoader("load.code", 300);
+  const tok = showLoader("load.code");
   Access.enter($("accCode").value, details).then(r => {
     hideLoader(tok);
     b.disabled = false;
@@ -2337,12 +2354,13 @@ LANG_PICKERS.forEach(id =>
       Speech.stopAll();
       if (Dictation.active()) Dictation.abort();
       // Gujarati and Hindi load on first use (i18n.js loadLang) - from the cache, so offline too
-      const tok = showLoader("load.lang", 250);
-      loadLang(b.getAttribute("data-l")).then(got => {
-        hideLoader(tok);
+      const tok = showLoader("load.lang");
+      // A frame for the cover to show, then the whole app redraws under it
+      Promise.all([loadLang(b.getAttribute("data-l")), Promise.race([nextFrame(), wait(120)])]).then(([got]) => {
         state.settings.lang = got;
         save();
         relocalize();
+        hideLoader(tok);
       });
     })));
 

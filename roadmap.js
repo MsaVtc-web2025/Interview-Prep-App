@@ -196,9 +196,15 @@ const Roadmap = (function () {
       lead.textContent = t("quiz.loading");
       body.innerHTML = "";
       $("roadTrail").innerHTML = "";
-      const want = cur.id;
-      needContent(cur.id).then(() => { if (cur && cur.id === want && !$("scPractice").hidden) render(); },
-        () => { if (cur && cur.id === want) lead.textContent = t("quiz.loadFail"); });
+      // The spinner too, from the tap on: a book over a slow line takes a while
+      const want = cur.id, tok = showLoader("load.book");
+      needContent(cur.id).then(() => {
+        hideLoader(tok);
+        if (cur && cur.id === want && !$("scPractice").hidden) render();
+      }, () => {
+        hideLoader(tok);
+        if (cur && cur.id === want) lead.textContent = t("quiz.loadFail");
+      });
       paintAvg(cur, []);
       return;
     }

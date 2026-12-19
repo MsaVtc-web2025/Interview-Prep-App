@@ -872,7 +872,7 @@ const Quiz = (function () {
 
   function openReport(cid, chId) {
     rep = { cid: cid, chId: chId };
-    const tok = showLoader("load.report", 250);         // app.js - only if it is slow
+    const tok = showLoader("load.report");              // app.js - at once, on the tap
     needContent(cid).then(() => {
       hideLoader(tok);
       if (!rep || rep.cid !== cid || rep.chId !== chId) return;

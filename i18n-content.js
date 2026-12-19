@@ -26,7 +26,9 @@ const COURSE_I18N = {
   welding:     { en: { name: "Welding",             tagline: "Arc, MIG, TIG and welding safety" },
                  hi: { name: "वेल्डिंग",             tagline: "आर्क, MIG, TIG और वेल्डिंग Safety" } },
   fitter:      { en: { name: "Fitter & Fabrication", tagline: "Hand tools, measuring, drilling and fitting" },
-                 hi: { name: "फिटर और फैब्रिकेशन",  tagline: "Hand Tools, माप, Drilling और Fitting" } }
+                 hi: { name: "फिटर और फैब्रिकेशन",  tagline: "Hand Tools, माप, Drilling और Fitting" } },
+  beauty:      { en: { name: "Beauty Therapist",    tagline: "Skin care, manicure, pedicure and waxing" },
+                 hi: { name: "ब्यूटी थेरेपिस्ट",      tagline: "Skin Care, Manicure, Pedicure और Waxing" } }
 };
 
 /* Question category (cat) */

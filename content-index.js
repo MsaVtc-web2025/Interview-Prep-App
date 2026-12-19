@@ -5,6 +5,7 @@
 
 const CONTENT_INDEX = {
   "automotive": {"chapters":40,"files":["chapters-automotive.js","mcq-automotive.js"]},
+  "beauty": {"chapters":22,"files":["chapters-beauty.js","mcq-beauty.js"]},
   "cnc": {"chapters":28,"files":["chapters-cnc.js","mcq-cnc.js"]},
   "computer": {"chapters":29,"files":["chapters-computer.js","mcq-computer.js"]},
   "electrician": {"chapters":16,"files":["chapters-electrician.js","mcq-electrician.js"]},
