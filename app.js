@@ -262,7 +262,7 @@ function paintAssignments() {
 }
 
 /* The Practice tab is the roadmap (roadmap.js): one category at a time, its
-   book's chapters and then its interview quiz */
+   book's chapters and then its mock interview */
 function renderTiles() {
   paintAssignments();
   Roadmap.render();

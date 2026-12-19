@@ -92,7 +92,9 @@ function splitChapter(ch) {
       /* srcId and from point back at the chapter the book had. The written
          multiple-choice options in mcq-*.js are keyed by that chapter and by
          the question's index inside it, so a part has to be able to find them. */
-      part: { n: n + 1, of: groups.length, srcId: ch.id, from: g.from }
+      part: { n: n + 1, of: groups.length, srcId: ch.id, from: g.from,
+              // the whole chapter's name, for its heading on the Practice trail
+              title: ch.title, titles: ch.titles || null }
     };
   });
 }

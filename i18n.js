@@ -50,7 +50,7 @@ en: {
   "prac.lead": "Real interview questions, asked aloud. Answer aloud in English.",
 
   "pmode.chapter": "Chapter Quiz",
-  "pmode.interview": "Interview Quiz",
+  "pmode.interview": "Mock Interview",
   "quiz.lead": "Questions from your course book, one chapter at a time. Answer in your own words.",
   "quiz.nChapters": "{n} chapters",
   "quiz.soon": "Coming soon",
@@ -158,7 +158,7 @@ en: {
   "stats.emptyD": "Pick a category on the Practice tab and answer your first question. Your scores, practice time and suggestions all appear here.",
   "stats.goPractise": "Go to Practice",
   "stats.emptyIv": "No interview scores yet",
-  "stats.emptyIvD": "Your Chapter Quiz practice counts in the streak above. Answer an Interview Quiz question on the Practice tab and your scores, skills and suggestions appear here.",
+  "stats.emptyIvD": "Your Chapter Quiz practice counts in the streak above. Answer a Mock Interview question on the Practice tab and your scores, skills and suggestions appear here.",
 
   "rec.safety.t": "Do not skip the safety points",
   "rec.safety.d": "Your recent answers were missing compulsory safety points — {n} in total. In industry an answer without them is not accepted, however good the rest is.",
@@ -191,9 +191,7 @@ en: {
   "road.current": "Current",
   "road.close": "Close",
   "road.start": "START",
-  "road.unit": "Unit {n}",
   "road.chapter": "Chapter {n}",
-  "road.chapters": "Chapters {a}–{b}",
   "road.done": "done",
   "road.final": "Final milestone · Voice interview",
   "road.avg": "{v} avg",
@@ -202,7 +200,7 @@ en: {
   "road.stTodo": "Not started",
   "road.stStarted": "Started",
   "road.startCh": "Start chapter quiz",
-  "road.startIv": "Start interview quiz",
+  "road.startIv": "Start mock interview",
 
   "dl.mon": "M",
   "dl.tue": "T",

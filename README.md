@@ -76,7 +76,7 @@ The app follows the phone's **dark mode** setting.
 | Nursing (General Duty Assistant) | 14 chapters, 306 questions |
 | Computer, Electrician, Automobile, E-vehicle, Welding | Coming soon |
 
-**Interview Quiz** is the mock interview: 13 general questions every trade
+**Mock Interview**: 13 general questions every trade
 sits (self-introduction, hometown, family, education, salary, shifts), and 10
 technical questions per trade. The interviewer asks aloud and the student
 answers aloud. Each answer is marked out of 10 on six criteria, with advice,

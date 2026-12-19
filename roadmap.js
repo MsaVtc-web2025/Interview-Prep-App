@@ -4,9 +4,12 @@
    chapter list did:
 
      category pills   the courses (track-filtered, as the tiles were)
-     trail nodes      the trade's book chapters, in book order, five to a unit
+     chapter cards    one per book chapter ("Chapter 2"), in book order, and
+     trail nodes      under each card its quizzes - the chapter itself, or its
+                      parts 2.1, 2.2 ... when the book splits it - before the
+                      next chapter's card starts
                       -> Start: startChapterQuiz()  -> Report card: Quiz.openReport()
-     final milestone  that course's Interview Quiz -> openCourse() (the briefing)
+     final milestone  that course's Mock Interview -> openCourse() (the briefing)
 
    Nothing is locked that was not locked before. A chapter not started yet is
    drawn in the design's grey with its number, and can be started; only a
@@ -19,7 +22,6 @@
 
 const Roadmap = (function () {
 
-  const PER_UNIT = 5;
   const WAVE = [-24, 0, 24, 0];            // each node's sideways step, % of the row
   let cur = null;                           // the course on screen
   let sheetFor = null;                      // { kind: "ch"|"iv", cid, chId }
@@ -27,21 +29,20 @@ const Roadmap = (function () {
 
   /* ---------------- Which courses ---------------- */
 
-  /* The general interview first, then the trades - only the student's own
-     trade when they picked one, exactly as the tiles were */
+  /* The trades first - only the student's own trade when they picked one,
+     exactly as the tiles were - and the general interview after them */
   function categories() {
     const tc = trackCourse();
-    return COURSES.filter(c => c.mode === "interview" ? c.questions.length > 0 : (!tc || c === tc));
+    const list = COURSES.filter(c => c.mode === "interview" ? c.questions.length > 0 : (!tc || c === tc));
+    return list.filter(c => c.mode !== "interview").concat(list.filter(c => c.mode === "interview"));
   }
 
   function chosen() {
     const list = categories();
     let c = getCourse(state.settings.pcat);
     if (!c || list.indexOf(c) < 0) {
-      // First visit: the mode they last used picks the start
-      c = state.settings.pmode === "interview"
-        ? list.filter(x => x.mode === "interview")[0]
-        : (trackCourse() || list.filter(x => x.mode === "technical")[0]);
+      // First visit: their trade's chapters, the first pill
+      c = trackCourse() || list.filter(x => x.mode === "technical")[0];
     }
     return c || list[0] || null;
   }
@@ -112,13 +113,27 @@ const Roadmap = (function () {
     "</div>";
   }
 
-  function unitBanner(u, list) {
+  /* The book chapter a node belongs to: a part of a long chapter goes under
+     the chapter it was cut from, anything else is its own chapter */
+  function chapterKey(ch) { return ch.part ? ch.part.srcId : ch.id; }
+
+  /* Its number and name as the book has them - "2", "Basic Measurement" */
+  function chapterHead(ch) {
+    const src = ch.part || ch;
+    const l = getLang();
+    const own = l !== "gu" && src.titles && src.titles[l];
+    return { no: String(ch.no).split(".")[0], title: own || src.title || "", gu: !own };
+  }
+
+  /* The card that opens each chapter of the book, its quizzes under it */
+  function chapterBanner(list) {
     const done = list.filter(n => n.status === "done").length;
-    const a = list[0].ch.no, b = list[list.length - 1].ch.no;
+    const h = chapterHead(list[0].ch);
     return '<div class="rmunit">' +
       '<div class="rmunit-top"><div>' +
-        '<span class="rmeyebrow">' + esc(t("road.unit", { n: u }) + " · " + t("pmode.chapter")) + "</span>" +
-        "<h2>" + esc(a === b ? t("road.chapter", { n: a }) : t("road.chapters", { a: a, b: b })) + "</h2>" +
+        '<span class="rmeyebrow">' + esc(t("pmode.chapter")) + "</span>" +
+        "<h2>" + esc(t("road.chapter", { n: h.no })) + "</h2>" +
+        '<p class="rmchname' + (h.gu ? " guscript" : "") + '">' + esc(h.title) + "</p>" +
         "<p>" + esc(t("tile.questions", { n: list.reduce((s, n) => s + n.ch.qs.length, 0) })) + "</p>" +
       "</div>" +
       '<div class="rmcount"><b>' + done + "/" + list.length + "</b><i>" + esc(t("road.done")) + "</i></div></div>" +
@@ -192,9 +207,14 @@ const Roadmap = (function () {
       const chs = nodes.map(n => n.ch);
       lead.textContent = t("quiz.chLead", { n: chs.length }) +
         (Quiz.untranslated(chs, getLang()) ? " " + t("quiz.bookGu") : "");
-      for (let i = 0; i < nodes.length; i += PER_UNIT) {
-        const unit = nodes.slice(i, i + PER_UNIT);
-        html += unitBanner(i / PER_UNIT + 1, unit) + unit.map((n, j) => nodeRow(n, j)).join("");
+      // One card per book chapter, then its quizzes, then the next chapter
+      for (let i = 0; i < nodes.length;) {
+        const key = chapterKey(nodes[i].ch);
+        let j = i;
+        while (j < nodes.length && chapterKey(nodes[j].ch) === key) j++;
+        const group = nodes.slice(i, j);
+        html += chapterBanner(group) + group.map((n, k) => nodeRow(n, k)).join("");
+        i = j;
       }
     } else {
       lead.textContent = cur.mode === "technical" && !cur.questions.length ? t("quiz.soon") : t("prac.lead");
@@ -308,11 +328,9 @@ const Roadmap = (function () {
     const ch = getChapters(c.id).filter(x => x.id === f.chId)[0];
     if (!ch) return false;
     const nodes = chapterNodes(c);
-    const idx = nodes.findIndex(n => n.ch.id === ch.id);
-    const n = nodes[idx];
+    const n = nodes.filter(x => x.ch.id === ch.id)[0];
     $("rsBadge").className = "rsbadge";
-    $("rsBadge").textContent = "📘 " + t("road.unit", { n: Math.floor(idx / PER_UNIT) + 1 }) + " · " +
-      t("road.chapter", { n: ch.no });
+    $("rsBadge").textContent = "📘 " + t("road.chapter", { n: ch.no });
     $("rsTitle").textContent = Quiz.chTitle(ch);
     $("rsTitle").classList.toggle("guscript", Quiz.chTitleIsGu(ch));
     $("rsDesc").textContent = t("tile.questions", { n: ch.qs.length }) + " · " + Quiz.triesLabel(c.id, ch.id);
