@@ -101,3 +101,9 @@ Check it with Google's checker:
   the same app with the same saved progress, so the old one can be removed.
 - A phone whose default browser cannot run a TWA opens the app in that
   browser's custom tab, which keeps its own storage.
+- Long-pressing the icon offers **Site settings** (Chrome's settings for the
+  app's address: microphone, storage), and App info → Storage → **Manage space**
+  opens the same. Keep `enableSiteSettingsShortcut` **true**: with it false the
+  app crashes on start on Android 17 (the helper library always switches that
+  shortcut on or off, and Android 17 refuses a component the app lacks). Version
+  1.0.0 had it false and does not open on Android 17; use 1.0.1 or later.
